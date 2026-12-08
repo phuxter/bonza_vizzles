@@ -60,7 +60,7 @@ function normalise(data) {
   out.solver.seed = Math.floor(out.solver.seed);
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
   if (typeof src.words === 'string') out.words = src.words;
-  if (src.grid?.edgeMode === 'whole') out.grid.edgeMode = 'whole';
+  if (['whole', 'most'].includes(src.grid?.edgeMode)) out.grid.edgeMode = src.grid.edgeMode;
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';

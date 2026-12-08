@@ -48,9 +48,39 @@ export function diamondPoints(m, x, y) {
   ];
 }
 
+// Share of a diamond's area that lies inside the rectangle x0..x1, y0..y1.
+function insideFraction(m, x, y, x0, y0, x1, y1) {
+  let poly = diamondPoints(m, x, y);
+  // Sutherland–Hodgman clip against each side; `axis` is 0 for x, 1 for y.
+  for (const [axis, limit, sign] of [[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]]) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const da = (a[axis] - limit) * sign, db = (b[axis] - limit) * sign;
+      if (da >= 0) out.push(a);
+      if (da >= 0 !== db >= 0) {
+        const t = da / (da - db);
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    poly = out;
+    if (poly.length < 3) return 0;
+  }
+  let area = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(area) / (m.W * m.H);
+}
+
+// Smallest inside share that edgeMode 'most' keeps.
+export const MOST_FRACTION = 0.7;
+
 // Every cell that belongs to the cropped puzzle. edgeMode 'whole' keeps only
-// diamonds that fit entirely inside the rectangle; 'centre' keeps any cell
-// whose centre is inside. margin shrinks the rectangle on all sides first.
+// diamonds that fit entirely inside the rectangle; 'most' keeps those at
+// least 70% inside; 'centre' keeps any cell whose centre is inside. margin
+// shrinks the rectangle on all sides first.
 export function buildGrid(puzzle, grid) {
   const m = metrics(puzzle, grid);
   const margin = Math.max(0, grid.margin || 0);
@@ -67,6 +97,7 @@ export function buildGrid(puzzle, grid) {
     for (let v = cv - reach; v <= cv + reach; v++) {
       const [x, y] = cellCentre(m, u, v);
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      if (grid.edgeMode === 'most' && insideFraction(m, x, y, x0, y0, x1, y1) < MOST_FRACTION - 1e-9) continue;
       const cell = { u, v, x, y, key: cellKey(u, v) };
       index.set(cell.key, cell);
       cells.push(cell);
