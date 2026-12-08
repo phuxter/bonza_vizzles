@@ -1,0 +1,29 @@
+# Bonza Vizzles: Word Search Studio
+
+A browser tool that lays out a word search on an isometric grid cropped to a rectangular jigsaw puzzle, and exports it as SVG for the artwork.
+
+## Run it
+
+```bash
+python3 serve.py
+```
+
+Then open http://127.0.0.1:8135/. Keep the terminal open; Ctrl+C stops it.
+
+## Use it
+
+1. Set the puzzle size and the iso cell size in millimetres.
+2. List the words, one per line.
+3. Choose **Paint zone** and brush over the areas kept for feature art. Load a sketch under **Tracing image** to paint over it.
+4. Press **Generate**. Each press tries a new seed; **Run seed** repeats the seed shown.
+5. Save to one of nine browser slots, export a JSON layout file, or export the SVG.
+
+Words run along the grid in four directions: up (NW), down (SE), left (SW) and right (NE).
+
+The SVG is 1:1 in millimetres with live text. Its layers are `zones`, `grid`, `outline`, `answers` and `letters`.
+
+## Check it
+
+```bash
+node scripts/check.mjs
+```

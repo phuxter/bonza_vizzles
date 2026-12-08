@@ -1,0 +1,34 @@
+# Bonza Vizzles: Word Search Studio
+
+Tools for making physical jigsaw puzzles ("Vizzles"). Each puzzle is an illustrated scene (first theme: tropical island; space and medieval follow) with a word search hidden in it. Letters sit on an isometric grid that is cropped to the rectangular puzzle. Large feature items (Kraken, Anaconda, …) occupy reserved zones that get no letters.
+
+This repo holds the **word search tool**: a browser app that arranges words on the iso grid and exports the layout as SVG for the artist (Ben) to paint over.
+
+## Run and check
+
+- `python3 serve.py` serves `dist/` at http://127.0.0.1:8135/ (standard library only, `--port` to change).
+- `node scripts/check.mjs` runs the grid, solver and SVG checks. Run it after changing anything in `dist/js/`.
+
+There is no build step and no dependencies. `dist/` is the source, written as plain ES modules.
+
+## Layout
+
+- `dist/js/grid.js`: iso geometry in mm. Cells are diamonds addressed `(u, v)`; +u runs south-east, +v runs south-west. Also grid-line clipping and reserved-zone lookup.
+- `dist/js/solver.js`: seeded word placement and filler letters. Pure functions, no DOM.
+- `dist/js/svg.js`: per-layer SVG markup shared by the live preview and the export, so the two cannot drift apart.
+- `dist/js/app.js`: UI, state, autosave, save slots, JSON and SVG export.
+
+## Rules of the domain
+
+- All sizes are millimetres. The default puzzle is 490 × 360 mm, matching the knife (die-cut) file.
+- Words read along the iso axes in four directions: UP = NW, DOWN = SE, LEFT = SW, RIGHT = NE.
+- Words may share letters where they cross but do not have to. Two words never overlap or run on along the same line.
+- Letters are upright, centred in their cell, and exported as live `<text>`.
+- Reserved zones are stored as brush strokes in mm, not as cell lists, so they survive a change of grid size.
+- A given seed with the same inputs must always produce the same layout. Keep the solver free of clocks and `Math.random`.
+- SVG layers are top-level groups with stable ids: `zones`, `grid`, `outline`, `answers`, `letters` (with `letters-words` and `letters-filler` inside). Ben's workflow depends on these names.
+- Saved JSON carries `version`. `normalise()` in `app.js` must keep loading older files when the format grows.
+
+## Not built yet
+
+Token search / letter shuffle activity, smarter filler letters, keeping letters clear of piece cut lines, theme presets, and the knife tool integration.
