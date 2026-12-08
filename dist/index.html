@@ -115,11 +115,16 @@
         </div>
         <div>
           <h2>JSON layout file</h2>
-          <p class="hint">Everything needed to reopen this layout on another computer: settings, words, zones and the generated letters.</p>
+          <p class="hint">Everything needed to reopen this layout on another computer: its settings section, words, zones and the generated letters.</p>
           <div class="actions">
             <button id="saveJson">Export JSON ↓</button>
             <button id="loadJson">Load JSON ↑</button>
             <input type="file" id="jsonFile" accept=".json,application/json" hidden>
+          </div>
+          <h2>Settings</h2>
+          <p class="hint">Sizes, grid, letters, arrangement and layer choices are saved with each puzzle. Restoring the defaults keeps the layout name, words and zones.</p>
+          <div class="actions">
+            <button id="restoreDefaults">Restore defaults ↺</button>
           </div>
           <h2>SVG for artwork</h2>
           <p class="hint">1:1 millimetres with live text. Each ticked layer becomes a named layer.</p>

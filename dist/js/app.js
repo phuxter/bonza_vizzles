@@ -3,7 +3,9 @@ import { buildGrid, reservedKeys, DIRECTIONS, DIRECTION_NAMES } from './grid.js'
 import { parseWords, solve } from './solver.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
 
-const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 1, units: 'mm' };
+const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 2, units: 'mm' };
+// State keys that make up the reusable settings, stored under `settings` in JSON files.
+const SETTINGS_KEYS = ['puzzle', 'grid', 'text', 'solver', 'layers', 'exportLayers'];
 const CURRENT_KEY = 'bv-wordsearch-current';
 const SLOTS_KEY = 'bv-wordsearch-slots';
 const SLOT_COUNT = 9;
@@ -44,9 +46,12 @@ function setPath(obj, path, value) {
 }
 
 // Coerce loaded data (autosave, slot or file) into a complete, valid state.
+// Settings are read from the `settings` section, or from the top level of
+// version 1 files.
 function normalise(data) {
   const base = defaults();
-  const src = data && typeof data === 'object' ? data : {};
+  const raw = data && typeof data === 'object' ? data : {};
+  const src = raw.settings && typeof raw.settings === 'object' ? { ...raw, ...raw.settings } : raw;
   const out = defaults();
   for (const [path, [min, max]] of Object.entries(LIMITS)) {
     const v = Number(getPath(src, path));
@@ -417,7 +422,20 @@ function setupPainting() {
 
 // ---------- save, load, export ----------
 
-const snapshot = () => ({ ...FORMAT, saved: new Date().toISOString(), ...JSON.parse(JSON.stringify(state)) });
+const pickSettings = (from) => JSON.parse(JSON.stringify(Object.fromEntries(SETTINGS_KEYS.map((k) => [k, from[k]]))));
+// Whole layout: the settings section plus this puzzle's words, zones and letters.
+const snapshot = () => ({
+  ...FORMAT,
+  saved: new Date().toISOString(),
+  name: state.name,
+  settings: pickSettings(state),
+  ...JSON.parse(JSON.stringify({ words: state.words, zones: state.zones, result: state.result })),
+});
+
+// Replace the settings and keep this puzzle's name, words and zones.
+function applySettings(settings) {
+  loadState({ name: state.name, words: state.words, zones: state.zones, result: state.result, settings });
+}
 const fileSlug = () => (state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout') + '-wordsearch';
 
 function download(filename, text, type) {
@@ -508,13 +526,19 @@ function setupFiles() {
     status('Exported the layout as JSON.');
   });
   $('loadJson').addEventListener('click', () => $('jsonFile').click());
+  $('restoreDefaults').addEventListener('click', () => {
+    if (!confirm('Restore every setting to its default? The layout name, words and zones are kept.')) return;
+    applySettings(pickSettings(defaults()));
+    status('Restored the default settings.');
+  });
   $('jsonFile').addEventListener('change', async () => {
     const file = $('jsonFile').files[0];
     $('jsonFile').value = '';
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (!data || typeof data !== 'object' || !data.puzzle || !data.grid) throw new Error('not a layout');
+      const settings = data?.settings ?? data;
+      if (!settings || typeof settings !== 'object' || !settings.puzzle || !settings.grid) throw new Error('not a layout');
       loadState(data);
       status(`Loaded "${state.name}" from ${file.name}.`);
     } catch {

@@ -27,7 +27,7 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 - Reserved zones are stored as brush strokes in mm, not as cell lists, so they survive a change of grid size.
 - A given seed with the same inputs must always produce the same layout. Keep the solver free of clocks and `Math.random`.
 - SVG layers are top-level groups with stable ids: `zones`, `grid`, `outline`, `answers`, `letters` (with `letters-words` and `letters-filler` inside). Ben's workflow depends on these names.
-- Saved JSON carries `version`. `normalise()` in `app.js` must keep loading older files when the format grows.
+- Saved JSON carries `version`. A layout file has a `settings` section (puzzle, grid, text, solver, layers, exportLayers) beside the puzzle's own `name`, `words`, `zones` and `result`. `normalise()` in `app.js` must keep loading older files (version 1 had the settings at the top level).
 
 ## Not built yet
 
