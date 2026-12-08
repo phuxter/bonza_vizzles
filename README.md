@@ -14,7 +14,7 @@ Then open http://127.0.0.1:8135/. Keep the terminal open; Ctrl+C stops it.
 
 1. Set the puzzle size and the iso cell size in millimetres.
 2. List the words, one per line.
-3. Choose **Paint zone** and brush over the areas kept for feature art. Load a sketch under **Tracing image** to paint over it. **Paint edge** reserves only the cells cut by the puzzle edge, so one pass along the outline clears them.
+3. Choose **Paint zone** and brush over the areas kept for feature art. Load a sketch under **Tracing image** to paint over it. With Paint zone selected, **Paint edges** in the tools panel reserves every cell that is not fully inside the puzzle. Both side panels collapse with the arrow at their top.
 4. Press **Generate**. Each press tries a new seed; **Run seed** repeats the seed shown.
 5. Save to one of nine browser slots, export a JSON layout file, or export the SVG.
 

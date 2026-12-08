@@ -112,7 +112,7 @@ export function buildGrid(puzzle, grid) {
   }
   // Reading order: top to bottom, then left to right.
   cells.sort((a, b) => a.y - b.y || a.x - b.x);
-  return { ...m, cells, index, width: puzzle.width, height: puzzle.height, margin };
+  return { ...m, cells, index, width: puzzle.width, height: puzzle.height };
 }
 
 // Liang–Barsky clip of the infinite line p + t*d to the rectangle.
@@ -171,23 +171,18 @@ function strokeCovers(stroke, x, y) {
   return false;
 }
 
-// Keys of cells reserved for feature art. Zones are brush strokes in mm
-// ({ erase, edge, r, pts }); the latest stroke covering a cell decides it.
-// A stroke covers a cell when it reaches the cell centre. Edge strokes only
-// affect edge cells, and reach them through the nearest point on the puzzle
-// rectangle so a pass along the outline catches centres that lie outside it.
+// Keys of cells reserved for feature art. Zones apply in order and the latest
+// one covering a cell decides it. A zone is either a brush stroke in mm
+// ({ erase, r, pts }), which covers cells whose centre it reaches, or
+// { edges: true }, which covers every cell cut by the puzzle edge.
 export function reservedKeys(gridModel, zones) {
   const reserved = new Set();
   if (!zones.length) return reserved;
-  const { margin, width, height } = gridModel;
   for (const cell of gridModel.cells) {
     const isEdge = cell.inside < 1 - 1e-6;
-    const ex = Math.min(width - margin, Math.max(margin, cell.x));
-    const ey = Math.min(height - margin, Math.max(margin, cell.y));
     for (let i = zones.length - 1; i >= 0; i--) {
       const zone = zones[i];
-      if (zone.edge && !isEdge) continue;
-      if (zone.edge ? strokeCovers(zone, ex, ey) : strokeCovers(zone, cell.x, cell.y)) {
+      if (zone.edges ? isEdge : strokeCovers(zone, cell.x, cell.y)) {
         if (!zone.erase) reserved.add(cell.key);
         break;
       }

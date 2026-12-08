@@ -18,13 +18,13 @@ assert.ok(counts.whole.cells.every((c) => counts.most.index.has(c.key)), '70%+ m
 assert.ok(counts.bleed.cells.length > counts.centre.cells.length, 'bleed mode adds cells centred outside');
 assert.ok(counts.centre.cells.every((c) => counts.bleed.index.has(c.key)), 'bleed mode keeps every centre cell');
 assert.ok(counts.bleed.cells.every((c) => c.inside > 0), 'bleed cells all touch the puzzle');
-// An edge stroke along the top outline reserves edge cells only.
-const topEdge = reservedKeys(counts.bleed, [{ erase: false, edge: true, r: 12, pts: [[0, 0], [490, 0]] }]);
-assert.ok(topEdge.size > 10, 'edge stroke reserves cells');
-for (const key of topEdge) assert.ok(counts.bleed.index.get(key).inside < 1, 'edge stroke leaves whole cells alone');
-const wide = { erase: false, r: 40, pts: [[0, 0], [490, 0]] };
-assert.ok([...reservedKeys(counts.bleed, [wide])].some((key) => counts.bleed.index.get(key).inside === 1), 'plain stroke reaches whole cells');
-assert.ok([...reservedKeys(counts.bleed, [{ ...wide, edge: true }])].every((key) => counts.bleed.index.get(key).inside < 1), 'wide edge stroke still skips whole cells');
+// The edges zone reserves exactly the cells cut by the outline, and a later erase stroke wins.
+const edgeCells = counts.bleed.cells.filter((c) => c.inside < 1 - 1e-6);
+const edges = reservedKeys(counts.bleed, [{ edges: true }]);
+assert.ok(edgeCells.length > 60 && edges.size === edgeCells.length, 'edges zone reserves every edge cell');
+assert.ok(edgeCells.every((c) => edges.has(c.key)), 'edges zone leaves whole cells alone');
+assert.equal(reservedKeys(counts.whole, [{ edges: true }]).size, 0, 'no edge cells in whole mode');
+assert.ok(reservedKeys(counts.bleed, [{ edges: true }, { erase: true, r: 40, pts: [[0, 0]] }]).size < edges.size, 'erasing after edges restores cells');
 for (const [x1, y1, x2, y2] of gridLines(puzzle, gridSettings)) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) assert.ok(x > -1e-6 && x < 490 + 1e-6 && y > -1e-6 && y < 360 + 1e-6, 'grid line clipped');
 }
