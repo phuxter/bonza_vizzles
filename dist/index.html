@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Word Search Studio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#">◈ <span>Word Search Studio</span> <small id="version"></small></a>
+  <label class="layout-name">Layout name <input id="name" type="text" maxlength="60" spellcheck="false"></label>
+  <span class="context" id="context"></span>
+</header>
+<main>
+  <aside>
+    <div class="eyebrow">INPUTS</div>
+    <h1>Lay out the letters.</h1>
+    <p class="intro">Set the puzzle and grid size, list the words, paint the areas kept for feature art, then generate.</p>
+
+    <section class="group">
+      <h3>Puzzle</h3>
+      <div class="fields">
+        <label>Width <span class="unit"><input type="number" data-path="puzzle.width" min="50" max="2000" step="1"> mm</span></label>
+        <label>Height <span class="unit"><input type="number" data-path="puzzle.height" min="50" max="2000" step="1"> mm</span></label>
+      </div>
+    </section>
+
+    <section class="group">
+      <h3>Isometric grid</h3>
+      <div class="fields">
+        <label>Cell width <span class="unit"><input type="number" data-path="grid.cellWidth" min="4" max="200" step="0.5"> mm</span></label>
+        <label>Iso angle <span class="unit"><input type="number" data-path="grid.angle" min="10" max="45" step="0.5"> °</span></label>
+        <label>Shift grid X <span class="unit"><input type="number" data-path="grid.offsetX" min="-200" max="200" step="0.5"> mm</span></label>
+        <label>Shift grid Y <span class="unit"><input type="number" data-path="grid.offsetY" min="-200" max="200" step="0.5"> mm</span></label>
+        <label>Edge margin <span class="unit"><input type="number" data-path="grid.margin" min="0" max="200" step="0.5"> mm</span></label>
+        <label>Edge cells
+          <select data-path="grid.edgeMode">
+            <option value="centre">Keep if centre is inside</option>
+            <option value="most">Keep if 70%+ is inside</option>
+            <option value="whole">Keep only whole cells</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint" id="gridHint"></p>
+    </section>
+
+    <section class="group">
+      <h3>Letters</h3>
+      <div class="fields">
+        <label>Font size <span class="unit"><input type="number" data-path="text.fontSize" min="1" max="100" step="0.5"> mm</span></label>
+        <label>Bold <input type="checkbox" data-path="text.bold"></label>
+        <label class="wide">Font <input type="text" data-path="text.fontFamily" spellcheck="false"></label>
+      </div>
+    </section>
+
+    <section class="group">
+      <h3>Words</h3>
+      <textarea id="words" data-path="words" spellcheck="false" aria-label="Word list, one per line"></textarea>
+      <p class="hint" id="wordsHint"></p>
+    </section>
+
+    <section class="group">
+      <h3>Arrangement</h3>
+      <div class="directions" id="directions"></div>
+      <div class="fields">
+        <label class="wide">Crossing words <span class="unit"><input type="range" data-path="solver.crossing" min="0" max="100" step="5"><output id="crossingOut"></output></span></label>
+        <label class="wide">Spare cells
+          <select data-path="solver.filler">
+            <option value="random">Random letters A–Z</option>
+            <option value="wordletters">Letters drawn from the word list</option>
+          </select>
+        </label>
+        <label>Seed <input type="number" data-path="solver.seed" min="0" max="4294967295" step="1"></label>
+      </div>
+      <p class="hint">Crossing words: 0% never shares a letter between words, 100% shares wherever it can. The same seed with the same inputs always gives the same layout.</p>
+    </section>
+
+    <section class="group">
+      <h3>Tracing image</h3>
+      <div class="fields">
+        <label class="wide">Artwork <input type="file" id="refImage" accept="image/*"></label>
+        <label class="wide">Opacity <span class="unit"><input type="range" id="refOpacity" min="0" max="100" step="5" value="45"></span></label>
+      </div>
+      <p class="hint">Optional. Stretches a sketch across the puzzle so you can paint zones over the feature art. It isn't saved or exported.</p>
+    </section>
+  </aside>
+
+  <section class="workspace">
+    <div class="toolbar">
+      <div class="tabs" role="radiogroup" aria-label="Tool">
+        <button data-tool="view" class="active">View</button>
+        <button data-tool="paint">Paint zone</button>
+        <button data-tool="erase">Erase zone</button>
+      </div>
+      <label class="brush">Brush <input type="range" id="brush" min="3" max="80" step="1"><output id="brushOut"></output></label>
+      <button id="undoZone" class="small">Undo</button>
+      <button id="clearZones" class="small">Clear zones</button>
+      <span class="spacer"></span>
+      <button id="rerun" class="small" title="Generate again with the seed shown">Run seed</button>
+      <button id="generate" class="primary">Generate ↻</button>
+    </div>
+    <div class="layers" id="layers"></div>
+    <div class="stage" id="stage"><svg id="preview" role="img" aria-label="Word search layout preview"></svg></div>
+    <p id="stale" class="notice" hidden></p>
+    <div class="metrics" id="metrics"></div>
+    <div class="wordlist" id="wordlist"></div>
+
+    <div class="panel">
+      <div class="eyebrow">SAVE, LOAD AND EXPORT</div>
+      <div class="panel-grid">
+        <div>
+          <h2>Saved in this browser</h2>
+          <p class="hint">Nine slots. Saving stores the whole layout under its layout name; rename a slot by typing in it.</p>
+          <ol class="slots" id="slots"></ol>
+        </div>
+        <div>
+          <h2>JSON layout file</h2>
+          <p class="hint">Everything needed to reopen this layout on another computer: its settings section, words, zones and the generated letters.</p>
+          <div class="actions">
+            <button id="saveJson">Export JSON ↓</button>
+            <button id="loadJson">Load JSON ↑</button>
+            <input type="file" id="jsonFile" accept=".json,application/json" hidden>
+          </div>
+          <h2>Settings</h2>
+          <p class="hint">Sizes, grid, letters, arrangement and layer choices are saved with each puzzle. Restoring the defaults keeps the layout name, words and zones.</p>
+          <div class="actions">
+            <button id="restoreDefaults">Restore defaults ↺</button>
+          </div>
+          <h2>SVG for artwork</h2>
+          <p class="hint">1:1 millimetres with live text. Each ticked layer becomes a named layer.</p>
+          <div class="export-layers" id="exportLayers"></div>
+          <div class="actions">
+            <button id="saveSvg" class="primary">Export SVG ↓</button>
+          </div>
+        </div>
+      </div>
+      <div id="status" role="status" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+<footer>Changes save automatically in this browser. Sizes are in millimetres.</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
