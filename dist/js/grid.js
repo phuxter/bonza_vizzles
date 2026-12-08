@@ -77,18 +77,19 @@ function insideFraction(m, x, y, x0, y0, x1, y1) {
 // Smallest inside share that edgeMode 'most' keeps.
 export const MOST_FRACTION = 0.7;
 
-// Every cell that belongs to the cropped puzzle. edgeMode 'whole' keeps only
-// diamonds that fit entirely inside the rectangle; 'most' keeps those at
-// least 70% inside; 'centre' keeps any cell whose centre is inside. margin
-// shrinks the rectangle on all sides first.
+// Every cell that belongs to the cropped puzzle, by edgeMode:
+//   'bleed'  any part of the diamond is inside the rectangle
+//   'centre' the cell centre is inside
+//   'most'   at least 70% of the diamond is inside
+//   'whole'  the entire diamond is inside
+// margin shrinks the rectangle on all sides first. Each cell records `inside`,
+// the share of its diamond within that rectangle; edge cells have inside < 1.
 export function buildGrid(puzzle, grid) {
   const m = metrics(puzzle, grid);
   const margin = Math.max(0, grid.margin || 0);
-  const padX = margin + (grid.edgeMode === 'whole' ? m.W / 2 : 0);
-  const padY = margin + (grid.edgeMode === 'whole' ? m.H / 2 : 0);
   const eps = 1e-6;
-  const x0 = padX - eps, x1 = puzzle.width - padX + eps;
-  const y0 = padY - eps, y1 = puzzle.height - padY + eps;
+  const x0 = margin, x1 = puzzle.width - margin;
+  const y0 = margin, y1 = puzzle.height - margin;
   const reach = Math.ceil(puzzle.width / m.W + puzzle.height / m.H) + 4;
   const [cu, cv] = pointToCell(m, puzzle.width / 2, puzzle.height / 2);
   const cells = [];
@@ -96,16 +97,22 @@ export function buildGrid(puzzle, grid) {
   for (let u = cu - reach; u <= cu + reach; u++) {
     for (let v = cv - reach; v <= cv + reach; v++) {
       const [x, y] = cellCentre(m, u, v);
-      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
-      if (grid.edgeMode === 'most' && insideFraction(m, x, y, x0, y0, x1, y1) < MOST_FRACTION - 1e-9) continue;
-      const cell = { u, v, x, y, key: cellKey(u, v) };
+      if (x < x0 - m.W / 2 || x > x1 + m.W / 2 || y < y0 - m.H / 2 || y > y1 + m.H / 2) continue;
+      const inside = insideFraction(m, x, y, x0, y0, x1, y1);
+      let keep;
+      if (grid.edgeMode === 'bleed') keep = inside > eps;
+      else if (grid.edgeMode === 'whole') keep = inside >= 1 - eps;
+      else if (grid.edgeMode === 'most') keep = inside >= MOST_FRACTION - eps;
+      else keep = x >= x0 - eps && x <= x1 + eps && y >= y0 - eps && y <= y1 + eps;
+      if (!keep) continue;
+      const cell = { u, v, x, y, key: cellKey(u, v), inside: Math.min(1, inside) };
       index.set(cell.key, cell);
       cells.push(cell);
     }
   }
   // Reading order: top to bottom, then left to right.
   cells.sort((a, b) => a.y - b.y || a.x - b.x);
-  return { ...m, cells, index, width: puzzle.width, height: puzzle.height };
+  return { ...m, cells, index, width: puzzle.width, height: puzzle.height, margin };
 }
 
 // Liang–Barsky clip of the infinite line p + t*d to the rectangle.
@@ -165,14 +172,23 @@ function strokeCovers(stroke, x, y) {
 }
 
 // Keys of cells reserved for feature art. Zones are brush strokes in mm
-// ({ erase, r, pts }); the latest stroke covering a cell centre decides it.
+// ({ erase, edge, r, pts }); the latest stroke covering a cell decides it.
+// A stroke covers a cell when it reaches the cell centre. Edge strokes only
+// affect edge cells, and reach them through the nearest point on the puzzle
+// rectangle so a pass along the outline catches centres that lie outside it.
 export function reservedKeys(gridModel, zones) {
   const reserved = new Set();
   if (!zones.length) return reserved;
+  const { margin, width, height } = gridModel;
   for (const cell of gridModel.cells) {
+    const isEdge = cell.inside < 1 - 1e-6;
+    const ex = Math.min(width - margin, Math.max(margin, cell.x));
+    const ey = Math.min(height - margin, Math.max(margin, cell.y));
     for (let i = zones.length - 1; i >= 0; i--) {
-      if (strokeCovers(zones[i], cell.x, cell.y)) {
-        if (!zones[i].erase) reserved.add(cell.key);
+      const zone = zones[i];
+      if (zone.edge && !isEdge) continue;
+      if (zone.edge ? strokeCovers(zone, ex, ey) : strokeCovers(zone, cell.x, cell.y)) {
+        if (!zone.erase) reserved.add(cell.key);
         break;
       }
     }

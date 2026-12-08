@@ -12,9 +12,19 @@ assert.ok(grid.cells.length > 500, 'grid has cells');
 for (const c of grid.cells) assert.ok(c.x >= 0 && c.x <= 490 && c.y >= 0 && c.y <= 360, 'cell centre inside puzzle');
 const whole = buildGrid(puzzle, { ...gridSettings, edgeMode: 'whole' });
 assert.ok(whole.cells.length < grid.cells.length, 'whole-cell mode drops edge cells');
-const counts = Object.fromEntries(['centre', 'most', 'whole'].map((edgeMode) => [edgeMode, buildGrid(puzzle, { ...gridSettings, cellWidth: 32, edgeMode })]));
+const counts = Object.fromEntries(['bleed', 'centre', 'most', 'whole'].map((edgeMode) => [edgeMode, buildGrid(puzzle, { ...gridSettings, cellWidth: 32, edgeMode })]));
 assert.ok(counts.most.cells.length < counts.centre.cells.length && counts.most.cells.length > counts.whole.cells.length, '70%+ mode sits between centre and whole');
 assert.ok(counts.whole.cells.every((c) => counts.most.index.has(c.key)), '70%+ mode keeps every whole cell');
+assert.ok(counts.bleed.cells.length > counts.centre.cells.length, 'bleed mode adds cells centred outside');
+assert.ok(counts.centre.cells.every((c) => counts.bleed.index.has(c.key)), 'bleed mode keeps every centre cell');
+assert.ok(counts.bleed.cells.every((c) => c.inside > 0), 'bleed cells all touch the puzzle');
+// An edge stroke along the top outline reserves edge cells only.
+const topEdge = reservedKeys(counts.bleed, [{ erase: false, edge: true, r: 12, pts: [[0, 0], [490, 0]] }]);
+assert.ok(topEdge.size > 10, 'edge stroke reserves cells');
+for (const key of topEdge) assert.ok(counts.bleed.index.get(key).inside < 1, 'edge stroke leaves whole cells alone');
+const wide = { erase: false, r: 40, pts: [[0, 0], [490, 0]] };
+assert.ok([...reservedKeys(counts.bleed, [wide])].some((key) => counts.bleed.index.get(key).inside === 1), 'plain stroke reaches whole cells');
+assert.ok([...reservedKeys(counts.bleed, [{ ...wide, edge: true }])].every((key) => counts.bleed.index.get(key).inside < 1), 'wide edge stroke still skips whole cells');
 for (const [x1, y1, x2, y2] of gridLines(puzzle, gridSettings)) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) assert.ok(x > -1e-6 && x < 490 + 1e-6 && y > -1e-6 && y < 360 + 1e-6, 'grid line clipped');
 }

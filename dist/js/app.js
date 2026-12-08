@@ -61,7 +61,7 @@ function normalise(data) {
   out.solver.seed = Math.floor(out.solver.seed);
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
   if (typeof src.words === 'string') out.words = src.words;
-  if (['whole', 'most'].includes(src.grid?.edgeMode)) out.grid.edgeMode = src.grid.edgeMode;
+  if (['whole', 'most', 'bleed'].includes(src.grid?.edgeMode)) out.grid.edgeMode = src.grid.edgeMode;
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';
@@ -76,6 +76,7 @@ function normalise(data) {
       .filter((z) => z && Number.isFinite(z.r) && Array.isArray(z.pts) && z.pts.length)
       .map((z) => ({
         erase: !!z.erase,
+        edge: !!z.edge,
         r: z.r,
         pts: z.pts.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]),
       }))
@@ -230,7 +231,8 @@ function renderInfo() {
 
 function render(only) {
   rebuildModel();
-  const pad = Math.max(state.puzzle.width, state.puzzle.height) * 0.015;
+  // Bleed cells are centred up to half a cell outside the outline.
+  const pad = Math.max(Math.max(state.puzzle.width, state.puzzle.height) * 0.015, state.grid.edgeMode === 'bleed' ? model.grid.W / 2 : 0);
   svg.setAttribute('viewBox', `${-pad} ${-pad} ${state.puzzle.width + pad * 2} ${state.puzzle.height + pad * 2}`);
   for (const { id } of LAYERS) if (!only || only.includes(id)) renderLayer(id);
   renderReference();
@@ -396,7 +398,7 @@ function setupPainting() {
   svg.addEventListener('pointerdown', (e) => {
     if (view.tool === 'view' || e.button !== 0) return;
     svg.setPointerCapture(e.pointerId);
-    view.stroke = { erase: view.tool === 'erase', r: view.brush, pts: [pointerMm(e)] };
+    view.stroke = { erase: view.tool === 'erase', edge: view.tool === 'edge', r: view.brush, pts: [pointerMm(e)] };
     render(['zones', 'letters']);
   });
   svg.addEventListener('pointermove', (e) => {
