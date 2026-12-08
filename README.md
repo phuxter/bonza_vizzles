@@ -22,6 +22,15 @@ Words run along the grid in four directions: up (NW), down (SE), left (SW) and r
 
 The SVG is 1:1 in millimetres with live text. Its layers are `zones`, `grid`, `outline`, `answers` and `letters`.
 
+## Deploy it
+
+```bash
+bash deploy/deploy.sh --dry-run   # checks, then lists what would upload
+bash deploy/deploy.sh             # checks, uploads, invalidates CloudFront
+```
+
+The bucket, CloudFront distribution and AWS profile are read from `deploy/deploy.env`, which is not committed. Copy `deploy/deploy.env.example` to create it.
+
 ## Check it
 
 ```bash

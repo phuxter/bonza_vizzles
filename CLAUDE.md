@@ -9,6 +9,8 @@ This repo holds the **word search tool**: a browser app that arranges words on t
 - `python3 serve.py` serves `dist/` at http://127.0.0.1:8135/ (standard library only, `--port` to change).
 - `node scripts/check.mjs` runs the grid, solver and SVG checks. Run it after changing anything in `dist/js/`.
 
+- `bash deploy/deploy.sh` publishes `dist/` to S3/CloudFront (prototyping); `--dry-run` uploads nothing. The bucket, distribution and AWS profile live in the git-ignored `deploy/deploy.env` because this repo is public; never commit them. The `deploy-vizzles` skill in `.claude/skills/` wraps it and says when to bump `dist/js/version.js`.
+
 There is no build step and no dependencies. `dist/` is the source, written as plain ES modules.
 
 ## Layout

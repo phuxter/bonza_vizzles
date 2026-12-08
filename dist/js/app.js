@@ -1,6 +1,7 @@
 // Word Search Studio: UI, state and persistence.
 import { buildGrid, reservedKeys, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
 import { parseWords, solve } from './solver.js';
+import { VERSION } from './version.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
 
 const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 2, units: 'mm' };
@@ -553,6 +554,7 @@ function setupFiles() {
   });
 }
 
+$('version').textContent = `v${VERSION}`;
 setupPreview();
 buildControls();
 setupPainting();

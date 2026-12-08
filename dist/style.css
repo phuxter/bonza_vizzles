@@ -12,6 +12,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 header{min-height:72px;display:flex;align-items:center;gap:28px;padding:10px 36px;border-bottom:1px solid #d9ded3;background:#fafaf5;flex-wrap:wrap}
 .brand{font-size:26px;color:#284c41;text-decoration:none;display:flex;gap:12px;align-items:center}
 .brand span{font-size:20px;font-weight:700;letter-spacing:-.6px}
+.brand small{font-size:11px;color:#6f7f70;font-weight:400}
 .context,.eyebrow{font-size:10px;letter-spacing:1.6px;font-weight:700;color:#6f7f70}
 .context{margin-left:auto}
 .layout-name{font-size:11px;color:#687b6e;display:flex;align-items:center;gap:8px}
