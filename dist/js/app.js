@@ -1,5 +1,5 @@
 // Word Search Studio: UI, state and persistence.
-import { buildGrid, reservedKeys, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
+import { buildGrid, reservedKeys, pointToCell, cellKey, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
 import { parseWords, solve } from './solver.js';
 import { VERSION } from './version.js';
 import { EMBEDDED, fetchEmbedded, canSaveEmbedded, saveEmbedded } from './embedded.js';
@@ -397,9 +397,8 @@ function buildControls() {
 }
 
 const TOOL_TEXT = {
-  view: ['View', 'Pick Paint zone or Erase zone above the preview to mark the areas kept for feature art.'],
-  paint: ['Paint zone', 'Drag on the preview to reserve cells. Reserved cells get no letters.'],
-  erase: ['Erase zone', 'Drag on the preview to give reserved cells back to the word search.'],
+  view: ['View', 'Pick Exclude zones above the preview to mark the areas kept for feature art.'],
+  zones: ['Exclude zones', 'Drag on the preview to exclude cells from the word search. Start the drag on an excluded cell to bring cells back instead.'],
 };
 
 // The right-hand panel shows the options for the selected tool.
@@ -408,7 +407,6 @@ function renderToolPanel() {
   $('toolTitle').textContent = title;
   $('toolIntro').textContent = intro;
   $('zoneTools').hidden = view.tool === 'view';
-  $('edgeTools').hidden = view.tool !== 'paint';
   if (!model) return;
   const edgeCells = model.grid.cells.filter((c) => c.inside < 1 - 1e-6);
   const open = edgeCells.filter((c) => !model.reserved.has(c.key)).length;
@@ -461,7 +459,10 @@ function setupPainting() {
   svg.addEventListener('pointerdown', (e) => {
     if (view.tool === 'view' || e.button !== 0) return;
     svg.setPointerCapture(e.pointerId);
-    view.stroke = { erase: view.tool === 'erase', r: view.brush, pts: [pointerMm(e)] };
+    // A gesture that starts on an excluded cell erases; any other paints.
+    const start = pointerMm(e);
+    const erase = model.reserved.has(cellKey(...pointToCell(model.grid, start[0], start[1])));
+    view.stroke = { erase, r: view.brush, pts: [start] };
     render(['zones', 'letters']);
   });
   svg.addEventListener('pointermove', (e) => {
