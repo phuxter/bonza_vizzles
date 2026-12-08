@@ -210,7 +210,10 @@ function renderInfo() {
       metric('Words placed', `${result.placements.length} / ${result.placements.length + result.unplaced.length}`) +
       metric('Shared letters', result.stats.crossings ?? 0) +
       metric('Cells in words', `${usable ? Math.round((wordCells / usable) * 100) : 0}%`) +
-      metric('Seed', result.seed);
+      metric('Seed', result.seed) +
+      DIRECTION_NAMES.map((name) =>
+        metric(`${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})`, result.placements.filter((p) => p.dir === name).length),
+      ).join('');
   }
   $('metrics').innerHTML = html;
 
