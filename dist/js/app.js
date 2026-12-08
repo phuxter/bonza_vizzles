@@ -1,0 +1,538 @@
+// Word Search Studio: UI, state and persistence.
+import { buildGrid, reservedKeys, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
+import { parseWords, solve } from './solver.js';
+import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
+
+const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 1, units: 'mm' };
+const CURRENT_KEY = 'bv-wordsearch-current';
+const SLOTS_KEY = 'bv-wordsearch-slots';
+const SLOT_COUNT = 9;
+
+const SAMPLE_WORDS = [
+  'Coconut', 'Reef', 'Shell', 'Jungle', 'Banana', 'Treasure',
+  'Ahoy', 'Matey', 'Plunder', 'Scallywag', 'Landlubber',
+  'Dolphin', 'Shark', 'Turtle', 'Stingray', 'Seahorse',
+  'Fiji', 'Bali', 'Hawaii', 'Tahiti', 'Jamaica',
+].join('\n');
+
+const defaults = () => ({
+  name: 'Island',
+  puzzle: { width: 490, height: 360 },
+  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'centre' },
+  text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
+  words: SAMPLE_WORDS,
+  solver: { directions: { UP: true, DOWN: true, LEFT: true, RIGHT: true }, crossing: 50, filler: 'random', seed: 1 },
+  zones: [],
+  layers: { zones: true, grid: true, outline: true, answers: true, letters: true },
+  exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true },
+  result: null,
+});
+
+const LIMITS = {
+  'puzzle.width': [50, 2000], 'puzzle.height': [50, 2000],
+  'grid.cellWidth': [4, 200], 'grid.angle': [10, 45],
+  'grid.offsetX': [-200, 200], 'grid.offsetY': [-200, 200], 'grid.margin': [0, 200],
+  'text.fontSize': [1, 100], 'solver.crossing': [0, 100], 'solver.seed': [0, 4294967295],
+};
+
+const $ = (id) => document.getElementById(id);
+const getPath = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
+function setPath(obj, path, value) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  keys.reduce((o, k) => o[k], obj)[last] = value;
+}
+
+// Coerce loaded data (autosave, slot or file) into a complete, valid state.
+function normalise(data) {
+  const base = defaults();
+  const src = data && typeof data === 'object' ? data : {};
+  const out = defaults();
+  for (const [path, [min, max]] of Object.entries(LIMITS)) {
+    const v = Number(getPath(src, path));
+    setPath(out, path, Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : getPath(base, path));
+  }
+  out.solver.seed = Math.floor(out.solver.seed);
+  if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
+  if (typeof src.words === 'string') out.words = src.words;
+  if (src.grid?.edgeMode === 'whole') out.grid.edgeMode = 'whole';
+  if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
+  if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
+  if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';
+  for (const name of DIRECTION_NAMES) {
+    if (typeof src.solver?.directions?.[name] === 'boolean') out.solver.directions[name] = src.solver.directions[name];
+  }
+  for (const group of ['layers', 'exportLayers']) {
+    for (const { id } of LAYERS) if (typeof src[group]?.[id] === 'boolean') out[group][id] = src[group][id];
+  }
+  if (Array.isArray(src.zones)) {
+    out.zones = src.zones
+      .filter((z) => z && Number.isFinite(z.r) && Array.isArray(z.pts) && z.pts.length)
+      .map((z) => ({
+        erase: !!z.erase,
+        r: z.r,
+        pts: z.pts.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]),
+      }))
+      .filter((z) => z.pts.length);
+  }
+  const r = src.result;
+  if (r && typeof r.letters === 'object' && Array.isArray(r.placements)) {
+    out.result = {
+      seed: Number(r.seed) || 0,
+      letters: r.letters,
+      placements: r.placements.filter((p) => typeof p.word === 'string' && DIRECTIONS[p.dir] && Array.isArray(p.cells)),
+      unplaced: Array.isArray(r.unplaced) ? r.unplaced : [],
+      duplicates: Array.isArray(r.duplicates) ? r.duplicates : [],
+      stats: r.stats && typeof r.stats === 'object' ? r.stats : {},
+      geometry: r.geometry,
+      inputs: r.inputs,
+    };
+  }
+  return out;
+}
+
+let state = defaults();
+try {
+  state = normalise(JSON.parse(localStorage.getItem(CURRENT_KEY) || 'null'));
+} catch {}
+
+// View-only state that is never saved.
+const view = { tool: 'view', brush: 14, stroke: null, refUrl: null, refOpacity: 0.45 };
+let model = null;
+
+const round2 = (x) => Math.round(x * 100) / 100;
+const geometrySignature = () => JSON.stringify([state.puzzle, state.grid]);
+const inputSignature = (reserved) =>
+  JSON.stringify([parseWords(state.words), state.solver.directions, state.solver.crossing, state.solver.filler, [...reserved].sort()]);
+
+function status(message, isError = false) {
+  $('status').textContent = message;
+  $('status').classList.toggle('error', isError);
+}
+
+function persist() {
+  try {
+    localStorage.setItem(CURRENT_KEY, JSON.stringify(state));
+  } catch {
+    status('This browser refused to autosave the layout. Export a JSON file to keep it.', true);
+  }
+}
+
+// ---------- model and rendering ----------
+
+function rebuildModel() {
+  const grid = buildGrid(state.puzzle, state.grid);
+  if (state.result && state.result.geometry !== geometrySignature()) state.result = null;
+  const reserved = reservedKeys(grid, view.stroke ? [...state.zones, view.stroke] : state.zones);
+  model = { state, grid, reserved, result: state.result };
+}
+
+const svg = $('preview');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const layerNodes = {};
+
+function setupPreview() {
+  svg.innerHTML = '<image id="refImage-layer" preserveAspectRatio="none" x="0" y="0" style="display:none"/>';
+  for (const { id } of LAYERS) {
+    const g = document.createElementNS(SVG_NS, 'g');
+    g.id = `layer-${id}`;
+    svg.append(g);
+    layerNodes[id] = g;
+  }
+  const cursor = document.createElementNS(SVG_NS, 'circle');
+  cursor.id = 'cursor';
+  cursor.setAttribute('fill', 'none');
+  cursor.setAttribute('stroke', '#111');
+  cursor.setAttribute('stroke-dasharray', '2 2');
+  cursor.setAttribute('vector-effect', 'non-scaling-stroke');
+  cursor.style.display = 'none';
+  svg.append(cursor);
+}
+
+function renderLayer(id) {
+  const g = layerNodes[id];
+  // Copy the export's presentation attributes onto the preview group.
+  const holder = document.createElementNS(SVG_NS, 'svg');
+  holder.innerHTML = `<g ${layerAttrs(id, model)}>${layerMarkup[id](model)}</g>`;
+  const fresh = holder.firstChild;
+  for (const attr of [...g.attributes]) if (attr.name !== 'id') g.removeAttribute(attr.name);
+  for (const attr of [...fresh.attributes]) g.setAttribute(attr.name, attr.value);
+  g.replaceChildren(...fresh.childNodes);
+  g.style.display = state.layers[id] ? '' : 'none';
+}
+
+function renderReference() {
+  const img = $('refImage-layer');
+  img.style.display = view.refUrl ? '' : 'none';
+  if (!view.refUrl) return;
+  img.setAttribute('href', view.refUrl);
+  img.setAttribute('width', state.puzzle.width);
+  img.setAttribute('height', state.puzzle.height);
+  img.setAttribute('opacity', view.refOpacity);
+}
+
+function renderInfo() {
+  const { grid, reserved, result } = model;
+  const usable = grid.cells.length - reserved.size;
+  const words = parseWords(state.words);
+  const letterTotal = words.reduce((s, w) => s + w.length, 0);
+  $('context').textContent = `${round2(state.puzzle.width)} × ${round2(state.puzzle.height)} MM · ${grid.cells.length} CELLS`;
+  $('gridHint').textContent = `Each cell is ${round2(grid.W)} × ${round2(grid.H)} mm. ${grid.cells.length} cells fit the puzzle.`;
+  const longest = words.reduce((m, w) => Math.max(m, w.length), 0);
+  $('wordsHint').textContent =
+    `${words.length} words, ${letterTotal} letters, longest ${longest}. One word per line; spaces and punctuation are removed.`;
+  $('crossingOut').textContent = `${state.solver.crossing}%`;
+  $('brushOut').textContent = `${view.brush} mm`;
+
+  const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
+  let html = metric('Cells', grid.cells.length) + metric('Reserved', reserved.size) + metric('For letters', usable);
+  if (result) {
+    const wordCells = new Set(result.placements.flatMap((p) => p.cells)).size;
+    html +=
+      metric('Words placed', `${result.placements.length} / ${result.placements.length + result.unplaced.length}`) +
+      metric('Shared letters', result.stats.crossings ?? 0) +
+      metric('Cells in words', `${usable ? Math.round((wordCells / usable) * 100) : 0}%`) +
+      metric('Seed', result.seed);
+  }
+  $('metrics').innerHTML = html;
+
+  const stale = $('stale');
+  const isStale = result && result.inputs !== inputSignature(reserved);
+  stale.hidden = !!result && !isStale;
+  stale.textContent = result
+    ? 'The words, zones or arrangement settings have changed since this layout was generated. Generate again to update the letters.'
+    : 'No letters yet. Press Generate to arrange the words.';
+
+  const list = $('wordlist');
+  list.replaceChildren();
+  if (!result) return;
+  result.placements.forEach((p, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'chip' + (result.duplicates.includes(p.word) ? ' warn' : '');
+    chip.dataset.word = p.word;
+    chip.title = result.duplicates.includes(p.word) ? 'This word also appears by accident elsewhere in the grid.' : '';
+    chip.innerHTML = `<i style="background:${answerColour(i)}"></i>${p.word} <small>${DIRECTIONS[p.dir].label} ${DIRECTIONS[p.dir].compass}</small>`;
+    list.append(chip);
+  });
+  for (const word of result.unplaced) {
+    const chip = document.createElement('span');
+    chip.className = 'chip missing';
+    chip.textContent = `${word} did not fit`;
+    list.append(chip);
+  }
+}
+
+function render(only) {
+  rebuildModel();
+  const pad = Math.max(state.puzzle.width, state.puzzle.height) * 0.015;
+  svg.setAttribute('viewBox', `${-pad} ${-pad} ${state.puzzle.width + pad * 2} ${state.puzzle.height + pad * 2}`);
+  for (const { id } of LAYERS) if (!only || only.includes(id)) renderLayer(id);
+  renderReference();
+  renderInfo();
+}
+
+// ---------- generate ----------
+
+function generate(newSeed) {
+  if (newSeed) state.solver.seed = Math.floor(Math.random() * 1e9);
+  syncInputs();
+  rebuildModel();
+  const words = parseWords(state.words);
+  const cells = model.grid.cells.filter((c) => !model.reserved.has(c.key));
+  if (!words.length) return status('Add at least one word before generating.', true);
+  if (!cells.length) return status('There are no free cells to put letters in.', true);
+  if (!DIRECTION_NAMES.some((d) => state.solver.directions[d])) return status('Tick at least one direction.', true);
+  const result = solve(cells, words, state.solver);
+  state.result = { ...result, geometry: geometrySignature(), inputs: inputSignature(model.reserved) };
+  persist();
+  render();
+  const missed = result.unplaced.length;
+  status(
+    missed
+      ? `Placed ${result.placements.length} of ${words.length} words. ${missed} did not fit: try a smaller cell size, fewer reserved cells or more directions.`
+      : `Placed all ${words.length} words (seed ${result.seed}).`,
+    !!missed,
+  );
+}
+
+// ---------- inputs ----------
+
+function syncInputs() {
+  $('name').value = state.name;
+  for (const el of document.querySelectorAll('[data-path]')) {
+    const value = getPath(state, el.dataset.path);
+    if (el.type === 'checkbox') el.checked = !!value;
+    else if (document.activeElement !== el) el.value = value;
+  }
+  for (const el of document.querySelectorAll('[data-layer]')) el.checked = state.layers[el.dataset.layer];
+  for (const el of document.querySelectorAll('[data-export-layer]')) el.checked = state.exportLayers[el.dataset.exportLayer];
+  $('brush').value = view.brush;
+}
+
+function onInput(el) {
+  const path = el.dataset.path;
+  let value;
+  if (el.type === 'checkbox') value = el.checked;
+  else if (el.type === 'number' || el.type === 'range') {
+    value = Number(el.value);
+    if (el.value === '' || !Number.isFinite(value)) return;
+    const [min, max] = LIMITS[path];
+    value = Math.min(max, Math.max(min, value));
+  } else value = el.value;
+  setPath(state, path, value);
+  persist();
+  render();
+}
+
+function buildControls() {
+  $('directions').innerHTML = DIRECTION_NAMES.map(
+    (name) => `<label><input type="checkbox" data-path="solver.directions.${name}"> ${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})</label>`,
+  ).join('');
+  $('layers').innerHTML = LAYERS.map((l) => `<label><input type="checkbox" data-layer="${l.id}"> ${l.label}</label>`).join('');
+  $('exportLayers').innerHTML = LAYERS.map((l) => `<label><input type="checkbox" data-export-layer="${l.id}"> ${l.label}</label>`).join('');
+
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.path) onInput(el);
+    else if (el.dataset.layer) {
+      state.layers[el.dataset.layer] = el.checked;
+      persist();
+      layerNodes[el.dataset.layer].style.display = el.checked ? '' : 'none';
+    } else if (el.dataset.exportLayer) {
+      state.exportLayers[el.dataset.exportLayer] = el.checked;
+      persist();
+    }
+  });
+  // Snap typed numbers back into range once editing ends.
+  document.addEventListener('change', (e) => e.target.dataset.path && syncInputs());
+
+  $('name').addEventListener('input', () => {
+    state.name = $('name').value.trim() || 'Untitled';
+    persist();
+  });
+  $('generate').addEventListener('click', () => generate(true));
+  $('rerun').addEventListener('click', () => generate(false));
+
+  for (const button of document.querySelectorAll('[data-tool]')) {
+    button.addEventListener('click', () => {
+      view.tool = button.dataset.tool;
+      for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('active', b === button);
+      svg.classList.toggle('painting', view.tool !== 'view');
+      if (view.tool !== 'view' && !state.layers.zones) {
+        state.layers.zones = true;
+        syncInputs();
+        layerNodes.zones.style.display = '';
+      }
+    });
+  }
+  $('brush').addEventListener('input', () => {
+    view.brush = Number($('brush').value);
+    $('brushOut').textContent = `${view.brush} mm`;
+  });
+  $('undoZone').addEventListener('click', undoZone);
+  $('clearZones').addEventListener('click', () => {
+    if (!state.zones.length || !confirm('Remove every reserved zone?')) return;
+    state.zones = [];
+    persist();
+    render(['zones', 'letters']);
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+      e.preventDefault();
+      undoZone();
+    }
+  });
+
+  $('refImage').addEventListener('change', () => {
+    const file = $('refImage').files[0];
+    if (view.refUrl) URL.revokeObjectURL(view.refUrl);
+    view.refUrl = file ? URL.createObjectURL(file) : null;
+    renderReference();
+  });
+  $('refOpacity').addEventListener('input', () => {
+    view.refOpacity = Number($('refOpacity').value) / 100;
+    renderReference();
+  });
+
+  $('wordlist').addEventListener('pointerover', (e) => highlightAnswer(e.target.closest('.chip')?.dataset.word));
+  $('wordlist').addEventListener('pointerleave', () => highlightAnswer(null));
+}
+
+function highlightAnswer(word) {
+  for (const line of layerNodes.answers.children) line.classList.toggle('hot', line.dataset.word === word);
+}
+
+// ---------- zone painting ----------
+
+function undoZone() {
+  if (!state.zones.length) return;
+  state.zones.pop();
+  persist();
+  render(['zones', 'letters']);
+}
+
+function pointerMm(e) {
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  return [round2(p.x), round2(p.y)];
+}
+
+function setupPainting() {
+  const cursor = $('cursor');
+  const moveCursor = (e) => {
+    const show = view.tool !== 'view';
+    cursor.style.display = show ? '' : 'none';
+    if (!show) return;
+    const [x, y] = pointerMm(e);
+    cursor.setAttribute('cx', x);
+    cursor.setAttribute('cy', y);
+    cursor.setAttribute('r', view.brush);
+  };
+  svg.addEventListener('pointerdown', (e) => {
+    if (view.tool === 'view' || e.button !== 0) return;
+    svg.setPointerCapture(e.pointerId);
+    view.stroke = { erase: view.tool === 'erase', r: view.brush, pts: [pointerMm(e)] };
+    render(['zones', 'letters']);
+  });
+  svg.addEventListener('pointermove', (e) => {
+    moveCursor(e);
+    if (!view.stroke) return;
+    const p = pointerMm(e);
+    const last = view.stroke.pts[view.stroke.pts.length - 1];
+    // Skip points that barely moved to keep strokes compact.
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < Math.max(1, view.brush / 4)) return;
+    view.stroke.pts.push(p);
+    render(['zones', 'letters']);
+  });
+  const finish = () => {
+    if (!view.stroke) return;
+    state.zones.push(view.stroke);
+    view.stroke = null;
+    persist();
+    render(['zones', 'letters']);
+  };
+  svg.addEventListener('pointerup', finish);
+  svg.addEventListener('pointercancel', finish);
+  svg.addEventListener('pointerleave', () => (cursor.style.display = 'none'));
+}
+
+// ---------- save, load, export ----------
+
+const snapshot = () => ({ ...FORMAT, saved: new Date().toISOString(), ...JSON.parse(JSON.stringify(state)) });
+const fileSlug = () => (state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout') + '-wordsearch';
+
+function download(filename, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function loadState(data) {
+  state = normalise(data);
+  persist();
+  syncInputs();
+  render();
+}
+
+function readSlots() {
+  try {
+    const slots = JSON.parse(localStorage.getItem(SLOTS_KEY) || '[]');
+    return Array.from({ length: SLOT_COUNT }, (_, i) => (slots[i] && slots[i].data ? slots[i] : null));
+  } catch {
+    return new Array(SLOT_COUNT).fill(null);
+  }
+}
+
+function writeSlots(slots) {
+  try {
+    localStorage.setItem(SLOTS_KEY, JSON.stringify(slots));
+    return true;
+  } catch {
+    status('The browser storage is full. Export a JSON file instead, or clear a slot.', true);
+    return false;
+  }
+}
+
+function renderSlots() {
+  const slots = readSlots();
+  const list = $('slots');
+  list.replaceChildren();
+  slots.forEach((slot, i) => {
+    const li = document.createElement('li');
+    const when = slot ? new Date(slot.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    li.innerHTML =
+      `<span>${i + 1}</span>` +
+      `<input type="text" maxlength="60" placeholder="Empty slot" aria-label="Slot ${i + 1} name" ${slot ? '' : 'disabled'}>` +
+      `<button class="small" data-act="save">Save</button>` +
+      `<button class="small" data-act="load" ${slot ? '' : 'disabled'}>Load</button>` +
+      `<button class="small" data-act="clear" ${slot ? '' : 'disabled'}>Clear</button>` +
+      (slot ? `<span class="when">Saved ${when}</span>` : '');
+    const input = li.querySelector('input');
+    input.value = slot ? slot.name : '';
+    input.addEventListener('change', () => {
+      const all = readSlots();
+      if (!all[i]) return;
+      all[i].name = input.value.trim() || all[i].name;
+      writeSlots(all);
+      renderSlots();
+    });
+    li.addEventListener('click', (e) => {
+      const act = e.target.dataset?.act;
+      if (!act) return;
+      const all = readSlots();
+      if (act === 'save') {
+        if (all[i] && !confirm(`Replace "${all[i].name}" in slot ${i + 1} with the current layout?`)) return;
+        all[i] = { name: state.name, savedAt: new Date().toISOString(), data: snapshot() };
+        if (writeSlots(all)) status(`Saved "${state.name}" to slot ${i + 1}.`);
+      } else if (act === 'load') {
+        loadState(all[i].data);
+        status(`Loaded "${all[i].name}" from slot ${i + 1}.`);
+      } else if (act === 'clear') {
+        if (!confirm(`Clear "${all[i].name}" from slot ${i + 1}?`)) return;
+        all[i] = null;
+        if (writeSlots(all)) status(`Cleared slot ${i + 1}.`);
+      }
+      renderSlots();
+    });
+    list.append(li);
+  });
+}
+
+function setupFiles() {
+  $('saveJson').addEventListener('click', () => {
+    download(`${fileSlug()}.json`, JSON.stringify(snapshot(), null, 2), 'application/json');
+    status('Exported the layout as JSON.');
+  });
+  $('loadJson').addEventListener('click', () => $('jsonFile').click());
+  $('jsonFile').addEventListener('change', async () => {
+    const file = $('jsonFile').files[0];
+    $('jsonFile').value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || typeof data !== 'object' || !data.puzzle || !data.grid) throw new Error('not a layout');
+      loadState(data);
+      status(`Loaded "${state.name}" from ${file.name}.`);
+    } catch {
+      status(`${file.name} is not a word search layout file.`, true);
+    }
+  });
+  $('saveSvg').addEventListener('click', () => {
+    rebuildModel();
+    if (!LAYERS.some((l) => state.exportLayers[l.id])) return status('Tick at least one layer to export.', true);
+    download(`${fileSlug()}.svg`, buildSvg(model, state.exportLayers), 'image/svg+xml');
+    status(state.result ? 'Exported the SVG.' : 'Exported the SVG without letters. Generate first to include them.', !state.result);
+  });
+}
+
+setupPreview();
+buildControls();
+setupPainting();
+setupFiles();
+syncInputs();
+render();
+renderSlots();
