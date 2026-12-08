@@ -70,6 +70,8 @@ output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 .slots input{font-size:12px;width:100%}
 .slots .when{grid-column:2/-1;margin:-2px 0 4px;font-size:10px;color:#8c9480}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.embedded{align-items:center}
+.embedded label{font-size:12px;display:flex;align-items:center;gap:8px}
 .export-layers{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:10px}
 #status{min-height:30px;padding-top:12px;font-size:12px;color:#315945}
 #status.error{color:#8a2f27}

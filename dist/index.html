@@ -124,6 +124,12 @@
             <button id="loadJson">Load JSON ↑</button>
             <input type="file" id="jsonFile" accept=".json,application/json" hidden>
           </div>
+          <div class="actions embedded">
+            <label>Embedded puzzle <select id="embedded" aria-label="Embedded puzzle"></select></label>
+            <button id="loadEmbedded">Load embedded</button>
+            <button id="saveEmbedded" hidden>Save to embedded</button>
+          </div>
+          <p class="hint" id="embeddedHint">Built-in puzzles that ship with the tool.</p>
           <h2>Settings</h2>
           <p class="hint">Sizes, grid, letters, arrangement and layer choices are saved with each puzzle. Restoring the defaults keeps the layout name, words and zones.</p>
           <div class="actions">

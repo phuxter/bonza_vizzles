@@ -2,6 +2,7 @@
 import { buildGrid, reservedKeys, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
 import { parseWords, solve } from './solver.js';
 import { VERSION } from './version.js';
+import { EMBEDDED, fetchEmbedded, canSaveEmbedded, saveEmbedded } from './embedded.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
 
 const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 2, units: 'mm' };
@@ -523,6 +524,40 @@ function renderSlots() {
   });
 }
 
+function setupEmbedded() {
+  const select = $('embedded');
+  select.innerHTML = EMBEDDED.map((e) => `<option value="${e.id}">${e.label}</option>`).join('');
+  const label = () => EMBEDDED.find((e) => e.id === select.value).label;
+
+  $('loadEmbedded').addEventListener('click', async () => {
+    if (!confirm(`Load the embedded ${label()} puzzle? It replaces the current layout.`)) return;
+    try {
+      const data = await fetchEmbedded(select.value);
+      if (!data || typeof data.words !== 'string') throw new Error('not a layout');
+      // A puzzle that holds only words keeps the settings already on screen.
+      loadState(data.settings ? data : { ...data, settings: pickSettings(state) });
+      status(`Loaded the embedded ${label()} puzzle.`);
+    } catch {
+      status(`Could not load the embedded ${label()} puzzle.`, true);
+    }
+  });
+
+  $('saveEmbedded').addEventListener('click', async () => {
+    if (!confirm(`Overwrite the embedded ${label()} puzzle file with the current layout?`)) return;
+    try {
+      await saveEmbedded(select.value, snapshot());
+      status(`Saved the current layout to dist/embedded/${select.value}.json. Commit and deploy to share it.`);
+    } catch {
+      status(`Could not save the embedded ${label()} puzzle.`, true);
+    }
+  });
+  // Writing files needs the local server, so the button stays hidden elsewhere.
+  canSaveEmbedded().then((ok) => {
+    $('saveEmbedded').hidden = !ok;
+    if (ok) $('embeddedHint').textContent = 'Built-in puzzles that ship with the tool. Save to embedded rewrites the chosen puzzle file on this computer.';
+  });
+}
+
 function setupFiles() {
   $('saveJson').addEventListener('click', () => {
     download(`${fileSlug()}.json`, JSON.stringify(snapshot(), null, 2), 'application/json');
@@ -548,6 +583,7 @@ function setupFiles() {
       status(`${file.name} is not a word search layout file.`, true);
     }
   });
+  setupEmbedded();
   $('saveSvg').addEventListener('click', () => {
     rebuildModel();
     if (!LAYERS.some((l) => state.exportLayers[l.id])) return status('Tick at least one layer to export.', true);

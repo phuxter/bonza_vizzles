@@ -18,6 +18,7 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 - `dist/js/grid.js`: iso geometry in mm. Cells are diamonds addressed `(u, v)`; +u runs south-east, +v runs south-west. Also grid-line clipping and reserved-zone lookup.
 - `dist/js/solver.js`: seeded word placement and filler letters. Pure functions, no DOM.
 - `dist/js/svg.js`: per-layer SVG markup shared by the live preview and the export, so the two cannot drift apart.
+- `dist/embedded/*.json`: the built-in puzzles (Island, Space, Medieval) as layout files, listed in `dist/js/embedded.js`. They start with 100 words each and no settings. `serve.py` accepts `PUT /api/embedded/<id>` so the page can save the current layout over one; the button is hidden when `GET api/status` fails, as it does on the deployed site.
 - `dist/js/app.js`: UI, state, autosave, save slots, JSON and SVG export.
 
 ## Rules of the domain

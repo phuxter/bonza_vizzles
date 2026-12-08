@@ -18,6 +18,8 @@ Then open http://127.0.0.1:8135/. Keep the terminal open; Ctrl+C stops it.
 4. Press **Generate**. Each press tries a new seed; **Run seed** repeats the seed shown.
 5. Save to one of nine browser slots, export a JSON layout file, or export the SVG.
 
+Three 100-word puzzles are built in (Island, Space, Medieval): pick one under **Embedded puzzle** and press **Load embedded**. When running locally, **Save to embedded** writes the current layout back to `dist/embedded/<name>.json`.
+
 Words run along the grid in four directions: up (NW), down (SE), left (SW) and right (NE).
 
 The SVG is 1:1 in millimetres with live text. Its layers are `zones`, `grid`, `outline`, `answers` and `letters`.
