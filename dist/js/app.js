@@ -23,7 +23,7 @@ const SAMPLE_WORDS = [
 const defaults = () => ({
   name: 'Island',
   puzzle: { width: 490, height: 360 },
-  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'centre' },
+  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most' },
   text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
   words: SAMPLE_WORDS,
   solver: { directions: { UP: true, DOWN: true, LEFT: true, RIGHT: true }, crossing: 50, filler: 'random', seed: 1 },
@@ -63,7 +63,7 @@ function normalise(data) {
   out.solver.seed = Math.floor(out.solver.seed);
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
   if (typeof src.words === 'string') out.words = src.words;
-  if (['whole', 'most', 'bleed'].includes(src.grid?.edgeMode)) out.grid.edgeMode = src.grid.edgeMode;
+  if (src.grid?.edgeMode === 'bleed') out.grid.edgeMode = 'bleed';
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';

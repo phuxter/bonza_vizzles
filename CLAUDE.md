@@ -28,7 +28,7 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 - Words may share letters where they cross but do not have to. Two words never overlap or run on along the same line.
 - Letters are upright, centred in their cell, and exported as live `<text>`.
 - Reserved zones are stored as brush strokes in mm, not as cell lists, so they survive a change of grid size. A `{ edges: true }` zone (the Paint edges button) reserves every cell cut by the puzzle edge.
-- Edge cells are chosen by `grid.edgeMode`: `bleed` (any part inside), `centre`, `most` (70%+) or `whole`.
+- Edge cells are chosen by `grid.edgeMode`: `bleed` (any part inside) or `most` (90% or more inside). Any other saved value loads as `most`.
 - A given seed with the same inputs must always produce the same layout. Keep the solver free of clocks and `Math.random`.
 - SVG layers are top-level groups with stable ids: `zones`, `grid`, `outline`, `answers`, `letters` (with `letters-words` and `letters-filler` inside). Ben's workflow depends on these names.
 - Saved JSON carries `version`. A layout file has a `settings` section (puzzle, grid, text, solver, layers, exportLayers) beside the puzzle's own `name`, `words`, `zones` and `result`. `normalise()` in `app.js` must keep loading older files (version 1 had the settings at the top level).
