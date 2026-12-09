@@ -38,10 +38,8 @@
         <label>Edge margin <span class="unit"><input type="number" data-path="grid.margin" min="0" max="200" step="0.5"> mm</span></label>
         <label>Edge cells
           <select data-path="grid.edgeMode">
-            <option value="bleed">Bleed: keep if any part is inside</option>
-            <option value="centre">Keep if centre is inside</option>
-            <option value="most">Keep if 70%+ is inside</option>
-            <option value="whole">Keep only whole cells</option>
+            <option value="bleed">Full bleed: any part inside</option>
+            <option value="most">Mostly inside: 90% or more</option>
           </select>
         </label>
       </div>
@@ -100,7 +98,6 @@
       <button id="rerun" class="small" title="Generate again with the seed shown">Run seed</button>
       <button id="generate" class="primary">Generate ↻</button>
     </div>
-    <div class="layers" id="layers"></div>
     <div class="stage" id="stage"><svg id="preview" role="img" aria-label="Word search layout preview"></svg></div>
     <p id="stale" class="notice" hidden></p>
     <div class="metrics" id="metrics"></div>
@@ -170,6 +167,10 @@
           <p class="hint" id="zoneHint"></p>
         </section>
       </div>
+      <section class="group">
+        <h3>Show</h3>
+        <div class="layers" id="layers"></div>
+      </section>
     </div>
   </aside>
 </main>

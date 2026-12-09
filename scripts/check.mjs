@@ -6,24 +6,21 @@ import { buildSvg, LAYERS } from '../dist/js/svg.js';
 import { writeFileSync } from 'node:fs';
 
 const puzzle = { width: 490, height: 360 };
-const gridSettings = { cellWidth: 24, angle: 30, offsetX: 0, offsetY: 0, edgeMode: 'centre', margin: 0 };
+const gridSettings = { cellWidth: 24, angle: 30, offsetX: 0, offsetY: 0, edgeMode: 'most', margin: 0 };
 const grid = buildGrid(puzzle, gridSettings);
 assert.ok(grid.cells.length > 500, 'grid has cells');
 for (const c of grid.cells) assert.ok(c.x >= 0 && c.x <= 490 && c.y >= 0 && c.y <= 360, 'cell centre inside puzzle');
-const whole = buildGrid(puzzle, { ...gridSettings, edgeMode: 'whole' });
-assert.ok(whole.cells.length < grid.cells.length, 'whole-cell mode drops edge cells');
-const counts = Object.fromEntries(['bleed', 'centre', 'most', 'whole'].map((edgeMode) => [edgeMode, buildGrid(puzzle, { ...gridSettings, cellWidth: 32, edgeMode })]));
-assert.ok(counts.most.cells.length < counts.centre.cells.length && counts.most.cells.length > counts.whole.cells.length, '70%+ mode sits between centre and whole');
-assert.ok(counts.whole.cells.every((c) => counts.most.index.has(c.key)), '70%+ mode keeps every whole cell');
-assert.ok(counts.bleed.cells.length > counts.centre.cells.length, 'bleed mode adds cells centred outside');
-assert.ok(counts.centre.cells.every((c) => counts.bleed.index.has(c.key)), 'bleed mode keeps every centre cell');
+const counts = Object.fromEntries(['bleed', 'most'].map((edgeMode) => [edgeMode, buildGrid(puzzle, { ...gridSettings, cellWidth: 32, edgeMode })]));
+assert.ok(counts.most.cells.every((c) => c.inside >= 0.9 - 1e-6), 'mostly-inside cells are 90% or more inside');
+assert.ok(counts.bleed.cells.length > counts.most.cells.length, 'bleed mode adds partial cells');
+assert.ok(counts.most.cells.every((c) => counts.bleed.index.has(c.key)), 'bleed mode keeps every mostly-inside cell');
+assert.equal(counts.bleed.cells.filter((c) => c.inside >= 0.9 - 1e-6).length, counts.most.cells.length, 'mostly-inside is bleed without the cells under 90%');
 assert.ok(counts.bleed.cells.every((c) => c.inside > 0), 'bleed cells all touch the puzzle');
 // The edges zone reserves exactly the cells cut by the outline, and a later erase stroke wins.
 const edgeCells = counts.bleed.cells.filter((c) => c.inside < 1 - 1e-6);
 const edges = reservedKeys(counts.bleed, [{ edges: true }]);
 assert.ok(edgeCells.length > 60 && edges.size === edgeCells.length, 'edges zone reserves every edge cell');
 assert.ok(edgeCells.every((c) => edges.has(c.key)), 'edges zone leaves whole cells alone');
-assert.equal(reservedKeys(counts.whole, [{ edges: true }]).size, 0, 'no edge cells in whole mode');
 assert.ok(reservedKeys(counts.bleed, [{ edges: true }, { erase: true, r: 40, pts: [[0, 0]] }]).size < edges.size, 'erasing after edges restores cells');
 for (const [x1, y1, x2, y2] of gridLines(puzzle, gridSettings)) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) assert.ok(x > -1e-6 && x < 490 + 1e-6 && y > -1e-6 && y < 360 + 1e-6, 'grid line clipped');

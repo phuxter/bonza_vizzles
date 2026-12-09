@@ -75,13 +75,11 @@ function insideFraction(m, x, y, x0, y0, x1, y1) {
 }
 
 // Smallest inside share that edgeMode 'most' keeps.
-export const MOST_FRACTION = 0.7;
+export const MOST_FRACTION = 0.9;
 
 // Every cell that belongs to the cropped puzzle, by edgeMode:
 //   'bleed'  any part of the diamond is inside the rectangle
-//   'centre' the cell centre is inside
-//   'most'   at least 70% of the diamond is inside
-//   'whole'  the entire diamond is inside
+//   'most'   at least 90% of the diamond is inside
 // margin shrinks the rectangle on all sides first. Each cell records `inside`,
 // the share of its diamond within that rectangle; edge cells have inside < 1.
 export function buildGrid(puzzle, grid) {
@@ -99,11 +97,7 @@ export function buildGrid(puzzle, grid) {
       const [x, y] = cellCentre(m, u, v);
       if (x < x0 - m.W / 2 || x > x1 + m.W / 2 || y < y0 - m.H / 2 || y > y1 + m.H / 2) continue;
       const inside = insideFraction(m, x, y, x0, y0, x1, y1);
-      let keep;
-      if (grid.edgeMode === 'bleed') keep = inside > eps;
-      else if (grid.edgeMode === 'whole') keep = inside >= 1 - eps;
-      else if (grid.edgeMode === 'most') keep = inside >= MOST_FRACTION - eps;
-      else keep = x >= x0 - eps && x <= x1 + eps && y >= y0 - eps && y <= y1 + eps;
+      const keep = grid.edgeMode === 'bleed' ? inside > eps : inside >= MOST_FRACTION - eps;
       if (!keep) continue;
       const cell = { u, v, x, y, key: cellKey(u, v), inside: Math.min(1, inside) };
       index.set(cell.key, cell);
