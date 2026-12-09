@@ -61,7 +61,7 @@ output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 .tabs button{border:0;background:transparent;font-size:12px;padding:8px 14px}
 .tabs button.active{background:#fffef8;box-shadow:0 1px 5px #203a3620}
 .brush{display:flex;align-items:center;gap:8px;font-size:11px;color:#687b6e}
-.layers{display:flex;gap:16px;flex-wrap:wrap;margin:0 2px 12px;color:#687b6e}
+.layers{display:grid;gap:8px;color:#687b6e}
 .stage{border:1px solid #dedfd3;border-radius:16px;background:#fffdf5;overflow:hidden;background-image:radial-gradient(#c9cebf .6px,transparent .6px);background-size:22px 22px;max-height:82vh;display:flex}
 .stage svg{width:100%;height:auto;max-height:82vh;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
 .stage svg.painting{cursor:crosshair}
@@ -93,3 +93,4 @@ output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 footer{padding:18px 40px;border-top:1px solid #d8ddd2;font-size:11px;color:#7d8777;text-align:center}
 @media(min-width:901px){.side{position:sticky;top:0;align-self:start;max-height:100dvh;overflow-y:auto;scrollbar-width:thin}}
 @media(max-width:900px){main{display:flex;flex-direction:column}.side{border:0;border-top:1px solid #d9ded3;order:1}.side.right{order:0}.panel-grid{grid-template-columns:1fr}.context{display:none}}
+.metrics[hidden]{display:none}

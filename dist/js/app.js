@@ -109,10 +109,17 @@ try {
 } catch {}
 
 // Panel visibility, remembered per browser and kept out of layouts.
-const ui = { collapsed: { left: false, right: false } };
+const ui = { collapsed: { left: false, right: false }, showStats: true };
 try {
-  Object.assign(ui.collapsed, JSON.parse(localStorage.getItem(UI_KEY) || '{}').collapsed);
+  const saved = JSON.parse(localStorage.getItem(UI_KEY) || '{}');
+  Object.assign(ui.collapsed, saved.collapsed);
+  if (typeof saved.showStats === 'boolean') ui.showStats = saved.showStats;
 } catch {}
+function persistUi() {
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify(ui));
+  } catch {}
+}
 
 // View-only state that is never saved.
 const view = { tool: 'view', brush: 14, stroke: null, refUrl: null, refOpacity: 0.45 };
@@ -311,7 +318,14 @@ function buildControls() {
   $('directions').innerHTML = DIRECTION_NAMES.map(
     (name) => `<label><input type="checkbox" data-path="solver.directions.${name}"> ${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})</label>`,
   ).join('');
-  $('layers').innerHTML = LAYERS.map((l) => `<label><input type="checkbox" data-layer="${l.id}"> ${l.label}</label>`).join('');
+  $('layers').innerHTML =
+    LAYERS.map((l) => `<label><input type="checkbox" data-layer="${l.id}"> ${l.label}</label>`).join('') +
+    '<label><input type="checkbox" id="showStats"> Stats</label>';
+  $('showStats').addEventListener('change', () => {
+    ui.showStats = $('showStats').checked;
+    persistUi();
+    applyPanels();
+  });
   $('exportLayers').innerHTML = LAYERS.map((l) => `<label><input type="checkbox" data-export-layer="${l.id}"> ${l.label}</label>`).join('');
 
   document.addEventListener('input', (e) => {
@@ -357,9 +371,7 @@ function buildControls() {
   for (const button of document.querySelectorAll('[data-collapse]')) {
     button.addEventListener('click', () => {
       ui.collapsed[button.dataset.collapse] = !ui.collapsed[button.dataset.collapse];
-      try {
-        localStorage.setItem(UI_KEY, JSON.stringify(ui));
-      } catch {}
+      persistUi();
       applyPanels();
     });
   }
@@ -419,6 +431,8 @@ function renderToolPanel() {
 }
 
 function applyPanels() {
+  $('showStats').checked = ui.showStats;
+  $('metrics').hidden = !ui.showStats;
   for (const side of ['left', 'right']) {
     const collapsed = !!ui.collapsed[side];
     document.querySelector('main').classList.toggle(`${side}-collapsed`, collapsed);
@@ -657,8 +671,8 @@ function setupFiles() {
 
 $('version').textContent = `v${VERSION}`;
 setupPreview();
-applyPanels();
 buildControls();
+applyPanels();
 setupPainting();
 setupFiles();
 syncInputs();
