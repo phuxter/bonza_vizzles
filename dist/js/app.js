@@ -1,7 +1,8 @@
 // Word Search Studio: UI, state and persistence.
-import { buildGrid, reservedKeys, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
+import { buildGrid, reservedKeys, pointToCell, cellKey, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
 import { parseWords, solve } from './solver.js';
 import { VERSION } from './version.js';
+import { EMBEDDED, fetchEmbedded, canSaveEmbedded, saveEmbedded } from './embedded.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
 
 const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 2, units: 'mm' };
@@ -9,6 +10,7 @@ const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 2, units: 'mm' };
 const SETTINGS_KEYS = ['puzzle', 'grid', 'text', 'solver', 'layers', 'exportLayers'];
 const CURRENT_KEY = 'bv-wordsearch-current';
 const SLOTS_KEY = 'bv-wordsearch-slots';
+const UI_KEY = 'bv-wordsearch-ui';
 const SLOT_COUNT = 9;
 
 const SAMPLE_WORDS = [
@@ -61,7 +63,7 @@ function normalise(data) {
   out.solver.seed = Math.floor(out.solver.seed);
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
   if (typeof src.words === 'string') out.words = src.words;
-  if (['whole', 'most'].includes(src.grid?.edgeMode)) out.grid.edgeMode = src.grid.edgeMode;
+  if (['whole', 'most', 'bleed'].includes(src.grid?.edgeMode)) out.grid.edgeMode = src.grid.edgeMode;
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';
@@ -73,13 +75,17 @@ function normalise(data) {
   }
   if (Array.isArray(src.zones)) {
     out.zones = src.zones
-      .filter((z) => z && Number.isFinite(z.r) && Array.isArray(z.pts) && z.pts.length)
-      .map((z) => ({
-        erase: !!z.erase,
-        r: z.r,
-        pts: z.pts.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]),
-      }))
-      .filter((z) => z.pts.length);
+      .filter((z) => z && (z.edges === true || (!z.edge && Number.isFinite(z.r) && Array.isArray(z.pts))))
+      .map((z) =>
+        z.edges
+          ? { edges: true }
+          : {
+              erase: !!z.erase,
+              r: z.r,
+              pts: z.pts.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]),
+            },
+      )
+      .filter((z) => z.edges || z.pts.length);
   }
   const r = src.result;
   if (r && typeof r.letters === 'object' && Array.isArray(r.placements)) {
@@ -100,6 +106,12 @@ function normalise(data) {
 let state = defaults();
 try {
   state = normalise(JSON.parse(localStorage.getItem(CURRENT_KEY) || 'null'));
+} catch {}
+
+// Panel visibility, remembered per browser and kept out of layouts.
+const ui = { collapsed: { left: false, right: false } };
+try {
+  Object.assign(ui.collapsed, JSON.parse(localStorage.getItem(UI_KEY) || '{}').collapsed);
 } catch {}
 
 // View-only state that is never saved.
@@ -198,7 +210,10 @@ function renderInfo() {
       metric('Words placed', `${result.placements.length} / ${result.placements.length + result.unplaced.length}`) +
       metric('Shared letters', result.stats.crossings ?? 0) +
       metric('Cells in words', `${usable ? Math.round((wordCells / usable) * 100) : 0}%`) +
-      metric('Seed', result.seed);
+      metric('Seed', result.seed) +
+      DIRECTION_NAMES.map((name) =>
+        metric(`${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})`, result.placements.filter((p) => p.dir === name).length),
+      ).join('');
   }
   $('metrics').innerHTML = html;
 
@@ -230,11 +245,13 @@ function renderInfo() {
 
 function render(only) {
   rebuildModel();
-  const pad = Math.max(state.puzzle.width, state.puzzle.height) * 0.015;
+  // Bleed cells are centred up to half a cell outside the outline.
+  const pad = Math.max(Math.max(state.puzzle.width, state.puzzle.height) * 0.015, state.grid.edgeMode === 'bleed' ? model.grid.W / 2 : 0);
   svg.setAttribute('viewBox', `${-pad} ${-pad} ${state.puzzle.width + pad * 2} ${state.puzzle.height + pad * 2}`);
   for (const { id } of LAYERS) if (!only || only.includes(id)) renderLayer(id);
   renderReference();
   renderInfo();
+  renderToolPanel();
 }
 
 // ---------- generate ----------
@@ -329,6 +346,21 @@ function buildControls() {
         syncInputs();
         layerNodes.zones.style.display = '';
       }
+      renderToolPanel();
+    });
+  }
+  $('paintEdges').addEventListener('click', () => {
+    state.zones.push({ edges: true });
+    persist();
+    render(['zones', 'letters']);
+  });
+  for (const button of document.querySelectorAll('[data-collapse]')) {
+    button.addEventListener('click', () => {
+      ui.collapsed[button.dataset.collapse] = !ui.collapsed[button.dataset.collapse];
+      try {
+        localStorage.setItem(UI_KEY, JSON.stringify(ui));
+      } catch {}
+      applyPanels();
     });
   }
   $('brush').addEventListener('input', () => {
@@ -364,6 +396,37 @@ function buildControls() {
   $('wordlist').addEventListener('pointerleave', () => highlightAnswer(null));
 }
 
+const TOOL_TEXT = {
+  view: ['View', 'Pick Exclude zones above the preview to mark the areas kept for feature art.'],
+  zones: ['Exclude zones', 'Drag on the preview to exclude cells from the word search. Start the drag on an excluded cell to bring cells back instead.'],
+};
+
+// The right-hand panel shows the options for the selected tool.
+function renderToolPanel() {
+  const [title, intro] = TOOL_TEXT[view.tool];
+  $('toolTitle').textContent = title;
+  $('toolIntro').textContent = intro;
+  $('zoneTools').hidden = view.tool === 'view';
+  if (!model) return;
+  const edgeCells = model.grid.cells.filter((c) => c.inside < 1 - 1e-6);
+  const open = edgeCells.filter((c) => !model.reserved.has(c.key)).length;
+  $('paintEdges').disabled = !open;
+  $('edgeHint').textContent = edgeCells.length
+    ? `Reserves every cell that is not fully inside the puzzle. ${open} of ${edgeCells.length} edge cells are still open.`
+    : 'Every cell is fully inside the puzzle, so there are no edge cells to reserve.';
+  $('undoZone').disabled = $('clearZones').disabled = !state.zones.length;
+  $('zoneHint').textContent = `${model.reserved.size} cells reserved. Undo removes the latest stroke or edge fill.`;
+}
+
+function applyPanels() {
+  for (const side of ['left', 'right']) {
+    const collapsed = !!ui.collapsed[side];
+    document.querySelector('main').classList.toggle(`${side}-collapsed`, collapsed);
+    $(`${side}Panel`).classList.toggle('collapsed', collapsed);
+    document.querySelector(`[data-collapse="${side}"]`).setAttribute('aria-expanded', String(!collapsed));
+  }
+}
+
 function highlightAnswer(word) {
   for (const line of layerNodes.answers.children) line.classList.toggle('hot', line.dataset.word === word);
 }
@@ -396,7 +459,10 @@ function setupPainting() {
   svg.addEventListener('pointerdown', (e) => {
     if (view.tool === 'view' || e.button !== 0) return;
     svg.setPointerCapture(e.pointerId);
-    view.stroke = { erase: view.tool === 'erase', r: view.brush, pts: [pointerMm(e)] };
+    // A gesture that starts on an excluded cell erases; any other paints.
+    const start = pointerMm(e);
+    const erase = model.reserved.has(cellKey(...pointToCell(model.grid, start[0], start[1])));
+    view.stroke = { erase, r: view.brush, pts: [start] };
     render(['zones', 'letters']);
   });
   svg.addEventListener('pointermove', (e) => {
@@ -521,6 +587,40 @@ function renderSlots() {
   });
 }
 
+function setupEmbedded() {
+  const select = $('embedded');
+  select.innerHTML = EMBEDDED.map((e) => `<option value="${e.id}">${e.label}</option>`).join('');
+  const label = () => EMBEDDED.find((e) => e.id === select.value).label;
+
+  $('loadEmbedded').addEventListener('click', async () => {
+    if (!confirm(`Load the embedded ${label()} puzzle? It replaces the current layout.`)) return;
+    try {
+      const data = await fetchEmbedded(select.value);
+      if (!data || typeof data.words !== 'string') throw new Error('not a layout');
+      // A puzzle that holds only words keeps the settings already on screen.
+      loadState(data.settings ? data : { ...data, settings: pickSettings(state) });
+      status(`Loaded the embedded ${label()} puzzle.`);
+    } catch {
+      status(`Could not load the embedded ${label()} puzzle.`, true);
+    }
+  });
+
+  $('saveEmbedded').addEventListener('click', async () => {
+    if (!confirm(`Overwrite the embedded ${label()} puzzle file with the current layout?`)) return;
+    try {
+      await saveEmbedded(select.value, snapshot());
+      status(`Saved the current layout to dist/embedded/${select.value}.json. Commit and deploy to share it.`);
+    } catch {
+      status(`Could not save the embedded ${label()} puzzle.`, true);
+    }
+  });
+  // Writing files needs the local server, so the button stays hidden elsewhere.
+  canSaveEmbedded().then((ok) => {
+    $('saveEmbedded').hidden = !ok;
+    if (ok) $('embeddedHint').textContent = 'Built-in puzzles that ship with the tool. Save to embedded rewrites the chosen puzzle file on this computer.';
+  });
+}
+
 function setupFiles() {
   $('saveJson').addEventListener('click', () => {
     download(`${fileSlug()}.json`, JSON.stringify(snapshot(), null, 2), 'application/json');
@@ -546,6 +646,7 @@ function setupFiles() {
       status(`${file.name} is not a word search layout file.`, true);
     }
   });
+  setupEmbedded();
   $('saveSvg').addEventListener('click', () => {
     rebuildModel();
     if (!LAYERS.some((l) => state.exportLayers[l.id])) return status('Tick at least one layer to export.', true);
@@ -556,6 +657,7 @@ function setupFiles() {
 
 $('version').textContent = `v${VERSION}`;
 setupPreview();
+applyPanels();
 buildControls();
 setupPainting();
 setupFiles();
