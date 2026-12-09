@@ -1,6 +1,6 @@
 // Word Search Studio: UI, state and persistence.
 import { buildGrid, reservedKeys, pointToCell, cellKey, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
-import { parseWords, solve } from './solver.js';
+import { parseWords, solve, EFFORTS } from './solver.js';
 import { VERSION } from './version.js';
 import { EMBEDDED, fetchEmbedded, canSaveEmbedded, saveEmbedded } from './embedded.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
@@ -26,7 +26,7 @@ const defaults = () => ({
   grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most' },
   text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
   words: SAMPLE_WORDS,
-  solver: { directions: { UP: true, DOWN: true, LEFT: true, RIGHT: true }, crossing: 50, filler: 'random', seed: 1 },
+  solver: { directions: { UP: true, DOWN: true, LEFT: true, RIGHT: true }, crossing: 50, filler: 'random', effort: 'thorough', seed: 1 },
   zones: [],
   layers: { zones: true, grid: true, outline: true, answers: true, letters: true },
   exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true },
@@ -67,6 +67,7 @@ function normalise(data) {
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';
+  if (EFFORTS[src.solver?.effort]) out.solver.effort = src.solver.effort;
   for (const name of DIRECTION_NAMES) {
     if (typeof src.solver?.directions?.[name] === 'boolean') out.solver.directions[name] = src.solver.directions[name];
   }
@@ -128,7 +129,7 @@ let model = null;
 const round2 = (x) => Math.round(x * 100) / 100;
 const geometrySignature = () => JSON.stringify([state.puzzle, state.grid]);
 const inputSignature = (reserved) =>
-  JSON.stringify([parseWords(state.words), state.solver.directions, state.solver.crossing, state.solver.filler, [...reserved].sort()]);
+  JSON.stringify([parseWords(state.words), state.solver.directions, state.solver.crossing, state.solver.filler, state.solver.effort, [...reserved].sort()]);
 
 function status(message, isError = false) {
   $('status').textContent = message;
@@ -263,7 +264,47 @@ function render(only) {
 
 // ---------- generate ----------
 
-function generate(newSeed) {
+// The search in progress, if any: { worker }.
+let running = null;
+
+function setRunning(run) {
+  running = run;
+  $('generate').textContent = run ? 'Stop ■' : 'Generate ↻';
+  $('rerun').disabled = !!run;
+}
+
+// Search in a worker so long runs do not freeze the page. Resolves with
+// { result, stopped }. Falls back to searching on the page if workers fail.
+function runSolver(cells, words, options) {
+  const plain = cells.map(({ u, v, key }) => ({ u, v, key }));
+  return new Promise((resolve) => {
+    let worker;
+    try {
+      worker = new Worker(new URL('./solver-worker.js', import.meta.url), { type: 'module' });
+    } catch {
+      return resolve({ result: solve(plain, words, options), stopped: false });
+    }
+    setRunning({ worker });
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'progress') {
+        status(`Searching: ${data.placed} of ${data.words} words placed so far (${Math.round(data.done * 100)}% of the search). Press Stop to keep the best layout found.`);
+      } else if (data.type === 'done') {
+        worker.terminate();
+        setRunning(null);
+        resolve(data);
+      }
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      setRunning(null);
+      resolve({ result: solve(plain, words, options), stopped: false });
+    };
+    worker.postMessage({ type: 'start', cells: plain, words, options });
+  });
+}
+
+async function generate(newSeed) {
+  if (running) return running.worker.postMessage({ type: 'stop' });
   if (newSeed) state.solver.seed = Math.floor(Math.random() * 1e9);
   syncInputs();
   rebuildModel();
@@ -272,15 +313,19 @@ function generate(newSeed) {
   if (!words.length) return status('Add at least one word before generating.', true);
   if (!cells.length) return status('There are no free cells to put letters in.', true);
   if (!DIRECTION_NAMES.some((d) => state.solver.directions[d])) return status('Tick at least one direction.', true);
-  const result = solve(cells, words, state.solver);
-  state.result = { ...result, geometry: geometrySignature(), inputs: inputSignature(model.reserved) };
+  const geometry = geometrySignature();
+  const inputs = inputSignature(model.reserved);
+  status('Searching…');
+  const { result, stopped } = await runSolver(cells, words, JSON.parse(JSON.stringify(state.solver)));
+  state.result = { ...result, geometry, inputs };
   persist();
   render();
   const missed = result.unplaced.length;
+  const early = stopped ? ' Stopped early, so this seed will not repeat this exact layout.' : '';
   status(
     missed
-      ? `Placed ${result.placements.length} of ${words.length} words. ${missed} did not fit: try a smaller cell size, fewer reserved cells or more directions.`
-      : `Placed all ${words.length} words (seed ${result.seed}).`,
+      ? `Placed ${result.placements.length} of ${words.length} words. ${missed} did not fit: try more search effort, more crossing, smaller cells or fewer reserved cells.${early}`
+      : `Placed all ${words.length} words (seed ${result.seed}).${early}`,
     !!missed,
   );
 }

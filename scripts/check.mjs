@@ -61,6 +61,22 @@ assert.equal(noCross.stats.crossings, 0, 'crossing 0 means no shared letters');
 const upOnly = solve(cells, words, { seed: 7, directions: { DOWN: false, LEFT: false, RIGHT: false } });
 assert.ok(upOnly.placements.every((p) => p.dir === 'UP'), 'direction filter respected');
 
+// A crowded grid: more effort never places fewer words, and stays repeatable.
+const crowded = grid.cells.slice(0, 150);
+const quick = solve(crowded, words, { seed: 3, crossing: 100, effort: 'quick' });
+const thorough = solve(crowded, words, { seed: 3, crossing: 100, effort: 'thorough' });
+assert.ok(quick.unplaced.length > 0, 'crowded grid cannot hold every word');
+assert.ok(thorough.placements.length >= quick.placements.length, 'more effort does not place fewer words');
+assert.deepEqual(solve(crowded, words, { seed: 3, crossing: 100, effort: 'thorough' }).letters, thorough.letters, 'long searches repeat for the same seed');
+for (const r of [quick, thorough]) {
+  const seen = new Map();
+  for (const p of r.placements) p.cells.forEach((key, k) => {
+    assert.equal(r.letters[key], p.word[k], 'crowded layout still spells every placed word');
+    const axis = DIRECTIONS[p.dir].axis;
+    assert.ok(!seen.has(`${key}:${axis}`), 'no two words share a cell along the same line');
+    seen.set(`${key}:${axis}`, p.word);
+  });
+}
 const tiny = solve(grid.cells.slice(0, 6), words, { seed: 1 });
 assert.ok(tiny.unplaced.length > 0, 'reports words that do not fit');
 

@@ -72,9 +72,16 @@
             <option value="wordletters">Letters drawn from the word list</option>
           </select>
         </label>
+        <label>Search effort
+          <select data-path="solver.effort">
+            <option value="quick">Quick</option>
+            <option value="thorough">Thorough</option>
+            <option value="max">Maximum</option>
+          </select>
+        </label>
         <label>Seed <input type="number" data-path="solver.seed" min="0" max="4294967295" step="1"></label>
       </div>
-      <p class="hint">Crossing words: 0% never shares a letter between words, 100% shares wherever it can. The same seed with the same inputs always gives the same layout.</p>
+      <p class="hint">Crossing words: 0% never shares a letter between words, 100% shares wherever it can. Search effort only matters when the words don't all fit: higher keeps swapping words in and out for longer to squeeze more in. The same seed with the same inputs always gives the same layout.</p>
     </section>
 
     <section class="group">
