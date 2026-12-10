@@ -287,12 +287,22 @@ function render(only) {
 
 // ---------- generate ----------
 
-// The search in progress, if any: { worker }.
+// The search in progress, if any: { worker, timer }.
 let running = null;
 
+// run.timeLimit (seconds) drives the countdown beside the Generate button.
 function setRunning(run) {
+  if (running) clearInterval(running.timer);
   running = run;
   $('generate').textContent = run ? 'Stop ■' : 'Generate ↻';
+  $('countdown').hidden = !run;
+  if (!run) return;
+  const deadline = Date.now() + run.timeLimit * 1000;
+  const tick = () => {
+    $('countdown').textContent = `${Math.max(0, Math.ceil((deadline - Date.now()) / 1000))} s`;
+  };
+  tick();
+  run.timer = setInterval(tick, 200);
 }
 
 function progressText(p, timeLimit, single) {
@@ -323,9 +333,10 @@ function runSearch(job, timeLimit) {
     } catch {
       return resolve(onPage());
     }
-    setRunning({ worker });
+    setRunning({ worker, timeLimit });
     worker.onmessage = ({ data }) => {
       if (data.type === 'progress') status(progressText(data, timeLimit, !!job.single));
+      else if (data.type === 'best') showResult(data.result);
       else if (data.type === 'done') {
         worker.terminate();
         setRunning(null);
@@ -341,7 +352,18 @@ function runSearch(job, timeLimit) {
   });
 }
 
-// Try many layouts within the time limit and keep the fittest. Words run in
+// Draw a layout the search produced. It is stored with the puzzle once the
+// search ends.
+function showResult(result) {
+  state.result = { ...result, geometry: geometrySignature(result.cellWidth) };
+  // The zones are read against the grid the layout was built on.
+  rebuildModel();
+  state.result.inputs = inputSignature(model.reserved);
+  render();
+}
+
+// Try many layouts within the time limit and keep the fittest. The best one
+// so far is drawn while the search runs. Words run in
 // every direction and cross wherever they can.
 async function generate() {
   if (running) return running.worker.postMessage({ type: 'stop' });
@@ -354,13 +376,9 @@ async function generate() {
   status('Searching…');
   const { result, reason } = await runSearch(job, state.solver.timeLimit);
   if (!result) return status('There are no free cells to put letters in.', true);
-  state.result = { ...result, geometry: geometrySignature(result.cellWidth) };
-  // The zones are read against the grid the layout was built on.
-  rebuildModel();
-  state.result.inputs = inputSignature(model.reserved);
+  showResult(result);
   persist();
   syncInputs();
-  render();
 
   const placed = result.placements.length;
   const missed = result.unplaced.length;

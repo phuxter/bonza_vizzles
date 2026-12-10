@@ -141,5 +141,11 @@ export function createGenerator(job) {
       }
       return best ? { ...best, valid: isValid(best), tried } : null;
     },
+    // The fittest finished layout so far, without ending the run in progress.
+    leader() {
+      return best ? { ...best, valid: isValid(best), tried } : null;
+    },
+    // Changes whenever a new layout takes the lead.
+    leaderId: () => best,
   };
 }

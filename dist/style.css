@@ -54,6 +54,8 @@ output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 .workspace{padding:22px 30px 30px;min-width:0}
 .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .spacer{flex:1}
+.countdown{font-size:13px;font-weight:600;color:#315945;font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right}
+.countdown[hidden]{display:none}
 .tabs{display:flex;background:#e5e8de;padding:4px;border-radius:10px}
 .tabs button{border:0;background:transparent;font-size:12px;padding:8px 14px}
 .tabs button.active{background:#fffef8;box-shadow:0 1px 5px #203a3620}
