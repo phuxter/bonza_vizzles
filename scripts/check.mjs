@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildGrid, gridLines, reservedKeys, DIRECTIONS, cellKey } from '../dist/js/grid.js';
 import { parseWords, solve } from '../dist/js/solver.js';
 import { buildSvg, LAYERS } from '../dist/js/svg.js';
+import { createGenerator } from '../dist/js/generator.js';
 import { writeFileSync } from 'node:fs';
 
 const puzzle = { width: 490, height: 360 };
@@ -82,13 +83,44 @@ assert.ok(tiny.unplaced.length > 0, 'reports words that do not fit');
 
 const state = { name: 'Check & <test>', puzzle, grid: gridSettings, text: { fontSize: 8, fontFamily: 'Arial', bold: true } };
 const allLayers = Object.fromEntries(LAYERS.map((l) => [l.id, true]));
-const svg = buildSvg({ state, grid, reserved, result }, allLayers);
+const svg = buildSvg({ state, gridSettings, grid, reserved, result }, allLayers);
 assert.equal((svg.match(/<text /g) || []).length, cells.length, 'one live text element per letter');
 assert.equal((svg.match(/<line id="answer-/g) || []).length, words.length, 'one answer line per word');
 for (const { id } of LAYERS) assert.ok(svg.includes(`<g id="${id}" `), `layer ${id} present`);
 assert.ok(svg.includes('width="490mm"') && svg.includes('Check &amp; &lt;test&gt;'), 'mm size and escaped title');
-assert.ok(!buildSvg({ state, grid, reserved, result }, { ...allLayers, answers: false }).includes('id="answers"'), 'unticked layer left out');
+assert.ok(!buildSvg({ state, gridSettings, grid, reserved, result }, { ...allLayers, answers: false }).includes('id="answers"'), 'unticked layer left out');
 if (process.argv[2]) writeFileSync(process.argv[2], svg);
+
+// Generator: runs `limit` steps of the search (or to its natural end) and returns the fittest layout.
+function generate(job, limit = Infinity) {
+  const generator = createGenerator(job);
+  let steps = 0;
+  for (const _ of generator.run()) if (++steps >= limit) break;
+  return generator.best();
+}
+const baseJob = {
+  puzzle, zones, words,
+  grid: { ...gridSettings, cellWidth: 32, fixedWidth: true },
+  solver: { seed: 5, crossing: 100, maxOmit: 0, prefer: 'words' },
+};
+const perfect = generate(baseJob);
+assert.ok(perfect.valid && !perfect.unplaced.length && perfect.cellWidth === 32, 'fixed width stops at a perfect layout');
+const single = { seed: perfect.seed, cellWidth: 32, effort: perfect.effort };
+assert.deepEqual(generate({ ...baseJob, single }).letters, perfect.letters, 'a single run repeats the layout for its seed');
+
+const cramped = { ...baseJob, grid: { ...baseJob.grid, cellWidth: 70 } };
+const strict = generate(cramped, 300);
+assert.ok(!strict.valid && strict.unplaced.length > 0, 'too few cells: best layout is reported as not valid');
+const lenient = generate({ ...cramped, solver: { ...cramped.solver, maxOmit: strict.unplaced.length } }, 300);
+assert.ok(lenient.valid, 'the omit allowance makes that layout valid');
+
+const growing = { ...baseJob, grid: { ...baseJob.grid, cellWidth: 24, fixedWidth: false } };
+const byWords = generate(growing, 4000);
+assert.ok(byWords.valid && !byWords.unplaced.length && byWords.cellWidth > 24, 'variable width grows the cells while every word fits');
+const byCells = generate({ ...growing, solver: { ...growing.solver, maxOmit: 5, prefer: 'cells' } }, 4000);
+assert.ok(byCells.valid && byCells.unplaced.length <= 5, 'preferring cells stays within the omit allowance');
+assert.ok(byCells.cellWidth >= byWords.cellWidth, 'allowing omissions never gives narrower cells');
+console.log(`generator: all words at ${byWords.cellWidth} mm; ${byCells.placements.length} of ${words.length} at ${byCells.cellWidth} mm when 5 may be omitted`);
 
 const dirs = {};
 for (const p of result.placements) dirs[p.dir] = (dirs[p.dir] || 0) + 1;

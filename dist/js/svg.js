@@ -24,7 +24,7 @@ export function answerColour(i) {
   return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
 
-// model: { state, grid, reserved (Set of keys), result }
+// model: { state, gridSettings, grid, reserved (Set of keys), result }
 export const layerMarkup = {
   zones({ grid, reserved }) {
     return grid.cells
@@ -32,8 +32,8 @@ export const layerMarkup = {
       .map((c) => `<polygon points="${diamondPoints(grid, c.x, c.y).map((p) => p.map(n).join(',')).join(' ')}"/>`)
       .join('');
   },
-  grid({ state }) {
-    return gridLines(state.puzzle, state.grid)
+  grid({ state, gridSettings }) {
+    return gridLines(state.puzzle, gridSettings)
       .map((s) => `<line x1="${n(s[0])}" y1="${n(s[1])}" x2="${n(s[2])}" y2="${n(s[3])}"/>`)
       .join('');
   },

@@ -1,8 +1,9 @@
 // Runs the layout search off the main thread so the page stays responsive.
-// Receives { type: 'start', cells, words, options } then optionally
-// { type: 'stop' }; posts { type: 'progress', ... } and finally
-// { type: 'done', result, stopped }.
-import { createSolver } from './solver.js';
+// Receives { type: 'start', job, timeLimit } then optionally { type: 'stop' };
+// posts { type: 'progress', ... } and finally
+// { type: 'done', result, reason: 'finished' | 'time' | 'stopped' }.
+// The clock lives here, outside the search, so each candidate stays repeatable.
+import { createGenerator } from './generator.js';
 
 let stopped = false;
 
@@ -11,16 +12,21 @@ onmessage = async (event) => {
     stopped = true;
     return;
   }
-  const { cells, words, options } = event.data;
-  const solver = createSolver(cells, words, options);
+  const { job, timeLimit } = event.data;
+  const generator = createGenerator(job);
+  const started = Date.now();
   let lastReport = 0;
-  while (!stopped && !solver.step(100)) {
-    // The clock only paces progress reports; it never affects the layout.
-    if (Date.now() - lastReport < 120) continue;
-    lastReport = Date.now();
-    postMessage({ type: 'progress', ...solver.progress() });
+  let reason = 'finished';
+  for (const progress of generator.run()) {
+    const now = Date.now();
+    if (stopped) reason = 'stopped';
+    else if (!job.single && now - started >= timeLimit * 1000) reason = 'time';
+    if (reason !== 'finished') break;
+    if (now - lastReport < 120) continue;
+    lastReport = now;
+    postMessage({ type: 'progress', elapsed: (now - started) / 1000, ...progress });
     // Yield so a stop message can arrive.
     await new Promise((resolve) => setTimeout(resolve));
   }
-  postMessage({ type: 'done', result: solver.finish(), stopped });
+  postMessage({ type: 'done', result: generator.best(), reason });
 };

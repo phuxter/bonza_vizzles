@@ -1,6 +1,7 @@
 // Word Search Studio: UI, state and persistence.
 import { buildGrid, reservedKeys, pointToCell, cellKey, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
-import { parseWords, solve, EFFORTS } from './solver.js';
+import { parseWords } from './solver.js';
+import { createGenerator } from './generator.js';
 import { VERSION } from './version.js';
 import { EMBEDDED, fetchEmbedded, canSaveEmbedded, saveEmbedded } from './embedded.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
@@ -23,10 +24,10 @@ const SAMPLE_WORDS = [
 const defaults = () => ({
   name: 'Island',
   puzzle: { width: 490, height: 360 },
-  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most' },
+  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most', fixedWidth: true },
   text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
   words: SAMPLE_WORDS,
-  solver: { directions: { UP: true, DOWN: true, LEFT: true, RIGHT: true }, crossing: 50, filler: 'random', effort: 'thorough', seed: 1 },
+  solver: { directions: { UP: true, DOWN: true, LEFT: true, RIGHT: true }, crossing: 50, filler: 'random', maxOmit: 0, prefer: 'words', timeLimit: 10, seed: 1 },
   zones: [],
   layers: { zones: true, grid: true, outline: true, answers: true, letters: true },
   exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true },
@@ -38,6 +39,7 @@ const LIMITS = {
   'grid.cellWidth': [4, 200], 'grid.angle': [10, 45],
   'grid.offsetX': [-200, 200], 'grid.offsetY': [-200, 200], 'grid.margin': [0, 200],
   'text.fontSize': [1, 100], 'solver.crossing': [0, 100], 'solver.seed': [0, 4294967295],
+  'solver.maxOmit': [0, 1000], 'solver.timeLimit': [1, 600],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -61,13 +63,15 @@ function normalise(data) {
     setPath(out, path, Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : getPath(base, path));
   }
   out.solver.seed = Math.floor(out.solver.seed);
+  out.solver.maxOmit = Math.floor(out.solver.maxOmit);
+  if (typeof src.grid?.fixedWidth === 'boolean') out.grid.fixedWidth = src.grid.fixedWidth;
+  if (src.solver?.prefer === 'cells') out.solver.prefer = 'cells';
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
   if (typeof src.words === 'string') out.words = src.words;
   if (src.grid?.edgeMode === 'bleed') out.grid.edgeMode = 'bleed';
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';
-  if (EFFORTS[src.solver?.effort]) out.solver.effort = src.solver.effort;
   for (const name of DIRECTION_NAMES) {
     if (typeof src.solver?.directions?.[name] === 'boolean') out.solver.directions[name] = src.solver.directions[name];
   }
@@ -92,6 +96,9 @@ function normalise(data) {
   if (r && typeof r.letters === 'object' && Array.isArray(r.placements)) {
     out.result = {
       seed: Number(r.seed) || 0,
+      cellWidth: Number(r.cellWidth) || out.grid.cellWidth,
+      effort: typeof r.effort === 'string' ? r.effort : null,
+      valid: r.valid !== false,
       letters: r.letters,
       placements: r.placements.filter((p) => typeof p.word === 'string' && DIRECTIONS[p.dir] && Array.isArray(p.cells)),
       unplaced: Array.isArray(r.unplaced) ? r.unplaced : [],
@@ -127,9 +134,17 @@ const view = { tool: 'view', brush: 14, stroke: null, refUrl: null, refOpacity: 
 let model = null;
 
 const round2 = (x) => Math.round(x * 100) / 100;
-const geometrySignature = () => JSON.stringify([state.puzzle, state.grid]);
+// Grid settings as drawn: with a variable width, a layout brings its own cell width.
+function gridFor(cellWidth) {
+  const { fixedWidth, ...grid } = state.grid;
+  return { ...grid, cellWidth };
+}
+const geometrySignature = (cellWidth) => JSON.stringify([state.puzzle, gridFor(cellWidth)]);
 const inputSignature = (reserved) =>
-  JSON.stringify([parseWords(state.words), state.solver.directions, state.solver.crossing, state.solver.filler, state.solver.effort, [...reserved].sort()]);
+  JSON.stringify([
+    parseWords(state.words), state.solver.directions, state.solver.crossing, state.solver.filler,
+    state.solver.maxOmit, state.grid.fixedWidth, state.solver.prefer, [...reserved].sort(),
+  ]);
 
 function status(message, isError = false) {
   $('status').textContent = message;
@@ -147,10 +162,17 @@ function persist() {
 // ---------- model and rendering ----------
 
 function rebuildModel() {
-  const grid = buildGrid(state.puzzle, state.grid);
-  if (state.result && state.result.geometry !== geometrySignature()) state.result = null;
+  // A variable-width layout is drawn at the width the search chose for it.
+  const chosen = state.result?.cellWidth;
+  let cellWidth = !state.grid.fixedWidth && chosen >= state.grid.cellWidth ? chosen : state.grid.cellWidth;
+  if (state.result && state.result.geometry !== geometrySignature(cellWidth)) {
+    state.result = null;
+    cellWidth = state.grid.cellWidth;
+  }
+  const gridSettings = gridFor(cellWidth);
+  const grid = buildGrid(state.puzzle, gridSettings);
   const reserved = reservedKeys(grid, view.stroke ? [...state.zones, view.stroke] : state.zones);
-  model = { state, grid, reserved, result: state.result };
+  model = { state, gridSettings, grid, reserved, result: state.result };
 }
 
 const svg = $('preview');
@@ -203,11 +225,18 @@ function renderInfo() {
   const words = parseWords(state.words);
   const letterTotal = words.reduce((s, w) => s + w.length, 0);
   $('context').textContent = `${round2(state.puzzle.width)} × ${round2(state.puzzle.height)} MM · ${grid.cells.length} CELLS`;
-  $('gridHint').textContent = `Each cell is ${round2(grid.W)} × ${round2(grid.H)} mm. ${grid.cells.length} cells fit the puzzle.`;
+  $('gridHint').textContent =
+    `Each cell is ${round2(grid.W)} × ${round2(grid.H)} mm. ${grid.cells.length} cells fit the puzzle.` +
+    (state.grid.fixedWidth ? '' : ' With Fixed width off, Generate looks for the widest cells that still fit the words, starting from the minimum.');
   const longest = words.reduce((m, w) => Math.max(m, w.length), 0);
   $('wordsHint').textContent =
     `${words.length} words, ${letterTotal} letters, longest ${longest}. One word per line; spaces and punctuation are removed.`;
   $('crossingOut').textContent = `${state.solver.crossing}%`;
+  $('cellWidthLabel').textContent = state.grid.fixedWidth ? 'Cell width' : 'Minimum cell width';
+  $('preferField').hidden = state.grid.fixedWidth;
+  $('omitHint').textContent = state.solver.maxOmit
+    ? `A layout counts when it places at least ${Math.max(0, words.length - state.solver.maxOmit)} of the ${words.length} words.`
+    : 'A layout only counts when it places every word.';
   $('brushOut').textContent = `${view.brush} mm`;
 
   const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
@@ -218,6 +247,7 @@ function renderInfo() {
       metric('Words placed', `${result.placements.length} / ${result.placements.length + result.unplaced.length}`) +
       metric('Shared letters', result.stats.crossings ?? 0) +
       metric('Cells in words', `${usable ? Math.round((wordCells / usable) * 100) : 0}%`) +
+      metric('Cell width', `${round2(result.cellWidth)} mm`) +
       metric('Seed', result.seed) +
       DIRECTION_NAMES.map((name) =>
         metric(`${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})`, result.placements.filter((p) => p.dir === name).length),
@@ -273,22 +303,38 @@ function setRunning(run) {
   $('rerun').disabled = !!run;
 }
 
+function progressText(p, timeLimit, single) {
+  const clock = single ? '' : ` (${Math.floor(p.elapsed)} of ${timeLimit} s)`;
+  const best = p.bestWidth === null ? `${p.placed} of ${p.words} words placed so far` : `best so far ${p.bestPlaced} of ${p.words} words at ${round2(p.bestWidth)} mm cells`;
+  return `Searching${clock}: ${best}. ${p.tried} layouts tried. Press Stop to keep the best one.`;
+}
+
 // Search in a worker so long runs do not freeze the page. Resolves with
-// { result, stopped }. Falls back to searching on the page if workers fail.
-function runSolver(cells, words, options) {
-  const plain = cells.map(({ u, v, key }) => ({ u, v, key }));
+// { result, reason }. Falls back to searching on the page if workers fail.
+function runSearch(job, timeLimit) {
+  const onPage = () => {
+    const generator = createGenerator(job);
+    const started = Date.now();
+    let reason = 'finished';
+    for (const _ of generator.run()) {
+      if (!job.single && Date.now() - started >= timeLimit * 1000) {
+        reason = 'time';
+        break;
+      }
+    }
+    return { result: generator.best(), reason };
+  };
   return new Promise((resolve) => {
     let worker;
     try {
       worker = new Worker(new URL('./solver-worker.js', import.meta.url), { type: 'module' });
     } catch {
-      return resolve({ result: solve(plain, words, options), stopped: false });
+      return resolve(onPage());
     }
     setRunning({ worker });
     worker.onmessage = ({ data }) => {
-      if (data.type === 'progress') {
-        status(`Searching: ${data.placed} of ${data.words} words placed so far (${Math.round(data.done * 100)}% of the search). Press Stop to keep the best layout found.`);
-      } else if (data.type === 'done') {
+      if (data.type === 'progress') status(progressText(data, timeLimit, !!job.single));
+      else if (data.type === 'done') {
         worker.terminate();
         setRunning(null);
         resolve(data);
@@ -297,37 +343,54 @@ function runSolver(cells, words, options) {
     worker.onerror = () => {
       worker.terminate();
       setRunning(null);
-      resolve({ result: solve(plain, words, options), stopped: false });
+      resolve(onPage());
     };
-    worker.postMessage({ type: 'start', cells: plain, words, options });
+    worker.postMessage({ type: 'start', job, timeLimit });
   });
 }
 
-async function generate(newSeed) {
+// explore: try many layouts within the time limit and keep the fittest.
+// Otherwise repeat the one layout that the seed shown stands for.
+async function generate(explore) {
   if (running) return running.worker.postMessage({ type: 'stop' });
-  if (newSeed) state.solver.seed = Math.floor(Math.random() * 1e9);
+  if (explore) state.solver.seed = Math.floor(Math.random() * 1e9);
   syncInputs();
   rebuildModel();
   const words = parseWords(state.words);
-  const cells = model.grid.cells.filter((c) => !model.reserved.has(c.key));
   if (!words.length) return status('Add at least one word before generating.', true);
-  if (!cells.length) return status('There are no free cells to put letters in.', true);
   if (!DIRECTION_NAMES.some((d) => state.solver.directions[d])) return status('Tick at least one direction.', true);
-  const geometry = geometrySignature();
-  const inputs = inputSignature(model.reserved);
+  const previous = state.result;
+  const job = JSON.parse(JSON.stringify({ puzzle: state.puzzle, grid: state.grid, zones: state.zones, words, solver: state.solver }));
+  if (!explore) {
+    const same = previous && previous.seed === state.solver.seed;
+    job.single = {
+      seed: state.solver.seed,
+      cellWidth: same && !state.grid.fixedWidth ? previous.cellWidth : state.grid.cellWidth,
+      effort: (same && previous.effort) || 'thorough',
+    };
+  }
   status('Searching…');
-  const { result, stopped } = await runSolver(cells, words, JSON.parse(JSON.stringify(state.solver)));
-  state.result = { ...result, geometry, inputs };
+  const { result, reason } = await runSearch(job, state.solver.timeLimit);
+  if (!result) return status('There are no free cells to put letters in.', true);
+  state.solver.seed = result.seed;
+  state.result = { ...result, geometry: geometrySignature(result.cellWidth) };
+  // The zones are read against the grid the layout was built on.
+  rebuildModel();
+  state.result.inputs = inputSignature(model.reserved);
   persist();
+  syncInputs();
   render();
+
+  const placed = result.placements.length;
   const missed = result.unplaced.length;
-  const early = stopped ? ' Stopped early, so this seed will not repeat this exact layout.' : '';
-  status(
-    missed
-      ? `Placed ${result.placements.length} of ${words.length} words. ${missed} did not fit: try more search effort, more crossing, smaller cells or fewer reserved cells.${early}`
-      : `Placed all ${words.length} words (seed ${result.seed}).${early}`,
-    !!missed,
-  );
+  const where = state.grid.fixedWidth ? '' : ` at ${round2(result.cellWidth)} mm cells`;
+  const tried = result.tried > 1 ? ` Best of ${result.tried} layouts` : ' One layout';
+  const ending = { finished: '.', time: ', when the time ran out.', stopped: ', when you stopped the search.' }[reason];
+  let summary;
+  if (!missed) summary = `Placed all ${words.length} words${where}.`;
+  else if (result.valid) summary = `Placed ${placed} of ${words.length} words${where}, within the ${state.solver.maxOmit} you allow to omit.`;
+  else summary = `Only ${placed} of ${words.length} words fit${where}, and you allow ${state.solver.maxOmit} to be omitted. Showing the best layout found: try a longer search, more crossing, smaller cells or fewer reserved cells.`;
+  status(`${summary}${tried} tried${ending}`, !result.valid);
 }
 
 // ---------- inputs ----------

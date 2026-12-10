@@ -94,3 +94,4 @@ footer{padding:18px 40px;border-top:1px solid #d8ddd2;font-size:11px;color:#7d87
 @media(min-width:901px){.side{position:sticky;top:0;align-self:start;max-height:100dvh;overflow-y:auto;scrollbar-width:thin}}
 @media(max-width:900px){main{display:flex;flex-direction:column}.side{border:0;border-top:1px solid #d9ded3;order:1}.side.right{order:0}.panel-grid{grid-template-columns:1fr}.context{display:none}}
 .metrics[hidden]{display:none}
+.fields label[hidden]{display:none}

@@ -17,8 +17,9 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 
 - `dist/js/grid.js`: iso geometry in mm. Cells are diamonds addressed `(u, v)`; +u runs south-east, +v runs south-west. Also grid-line clipping and reserved-zone lookup.
 - `dist/js/solver.js`: seeded word placement and filler letters. No DOM. `createSolver()` is a resumable search: greedy starts, then improvement moves that evict a few words and try to place more. `solve()` runs it to the end. `EFFORTS` sets how long each effort level searches.
-- `dist/js/solver-worker.js`: runs the search in a Web Worker with progress and stop. A stopped run keeps the best layout so far.
-- `scripts/capacity.mjs`: measures how many of the embedded 100-word lists fit at different cell sizes, with and without stand-in feature zones.
+- `dist/js/generator.js`: tries many candidate layouts (one solver run per cell width and seed) and keeps the fittest. With `grid.fixedWidth` off, `grid.cellWidth` is a minimum and the generator searches for the widest cells that still fit the words.
+- `dist/js/solver-worker.js`: runs the generator in a Web Worker with progress, the time limit and stop. A search cut short keeps the best layout so far.
+- `scripts/capacity.mjs`: measures how many of the embedded 100-word lists fit at different cell sizes, with and without the stand-in feature zones in `scripts/zones.mjs`.
 - `dist/js/svg.js`: per-layer SVG markup shared by the live preview and the export, so the two cannot drift apart.
 - `dist/embedded/*.json`: the built-in puzzles (Island, Space, Medieval) as layout files, listed in `dist/js/embedded.js`. They start with 100 words each and no settings. `serve.py` accepts `PUT /api/embedded/<id>` so the page can save the current layout over one; the button is hidden when `GET api/status` fails, as it does on the deployed site.
 - `dist/js/app.js`: UI, state, autosave, save slots, JSON and SVG export.
@@ -31,7 +32,9 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 - Letters are upright, centred in their cell, and exported as live `<text>`.
 - Reserved zones are stored as brush strokes in mm, not as cell lists, so they survive a change of grid size. A `{ edges: true }` zone (the Paint edges button) reserves every cell cut by the puzzle edge.
 - Edge cells are chosen by `grid.edgeMode`: `bleed` (any part inside) or `most` (90% or more inside). Any other saved value loads as `most`.
-- A given seed with the same inputs and effort must always produce the same layout when the search runs to the end. Keep the solver free of clocks and `Math.random`; search length is counted in steps, never in time.
+- One candidate (seed, cell width, effort, inputs) must always produce the same layout. Keep the solver and generator free of clocks and `Math.random`; only the worker reads the clock, to enforce `solver.timeLimit`. Generate explores many candidates and stores the winner's seed, cell width and effort in the result, so Run seed can repeat it.
+- A layout is valid when it omits at most `solver.maxOmit` words. Fitness is valid first, then by `solver.prefer`: `words` (most words, then widest cells) or `cells` (widest cells, then most words). A fixed-width layout with no omitted words is perfect and ends the search early.
+- With a variable width the layout is drawn and exported at `result.cellWidth`, not `grid.cellWidth`. Use `model.gridSettings` for geometry.
 - The search maximises the number of words placed, then letters placed. Capacity is limited by cells: each cell holds one letter and at most one word per axis.
 - SVG layers are top-level groups with stable ids: `zones`, `grid`, `outline`, `answers`, `letters` (with `letters-words` and `letters-filler` inside). Ben's workflow depends on these names.
 - Saved JSON carries `version`. A layout file has a `settings` section (puzzle, grid, text, solver, layers, exportLayers) beside the puzzle's own `name`, `words`, `zones` and `result`. `normalise()` in `app.js` must keep loading older files (version 1 had the settings at the top level).
