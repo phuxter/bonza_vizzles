@@ -16,7 +16,7 @@ Then open http://127.0.0.1:8135/. Keep the terminal open; Ctrl+C stops it.
 2. List the words, one per line.
 3. Choose **Exclude zones** and brush over the areas kept for feature art. A drag that starts on an excluded cell erases instead. Load a sketch under **Tracing image** to paint over it. **Paint edges** in the tools panel reserves every cell that is not fully inside the puzzle. Both side panels collapse with the arrow at their top.
 4. Press **Generate**. It tries many layouts for up to the **Search time** and keeps the fittest; **Stop** keeps the best so far, and **Run seed** repeats the layout for the seed shown. **Allowed number of words to omit** sets how many words a layout may leave out and still count. Untick **Fixed width** to make the cell width a minimum: the search then looks for the widest cells that still fit the words.
-5. Save to one of nine browser slots, export a JSON layout file, or export the SVG.
+5. Save to one of nine browser slots (the layout is named in its slot; the loaded slot is marked "Currently loaded"), export a JSON layout file, or export the SVG.
 
 Three 100-word puzzles are built in (Island, Space, Medieval): pick one under **Embedded puzzle** and press **Load embedded**. When running locally, **Save to embedded** writes the current layout back to `dist/embedded/<name>.json`.
 

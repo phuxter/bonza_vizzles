@@ -117,11 +117,12 @@ try {
 } catch {}
 
 // Panel visibility, remembered per browser and kept out of layouts.
-const ui = { collapsed: { left: false, right: false }, showStats: true };
+const ui = { collapsed: { left: false, right: false }, showStats: true, currentSlot: null };
 try {
   const saved = JSON.parse(localStorage.getItem(UI_KEY) || '{}');
   Object.assign(ui.collapsed, saved.collapsed);
   if (typeof saved.showStats === 'boolean') ui.showStats = saved.showStats;
+  if (Number.isInteger(saved.currentSlot)) ui.currentSlot = saved.currentSlot;
 } catch {}
 function persistUi() {
   try {
@@ -224,7 +225,7 @@ function renderInfo() {
   const usable = grid.cells.length - reserved.size;
   const words = parseWords(state.words);
   const letterTotal = words.reduce((s, w) => s + w.length, 0);
-  $('context').textContent = `${round2(state.puzzle.width)} × ${round2(state.puzzle.height)} MM · ${grid.cells.length} CELLS`;
+  $('context').textContent = `${state.name.toUpperCase()} · ${round2(state.puzzle.width)} × ${round2(state.puzzle.height)} MM · ${grid.cells.length} CELLS`;
   $('gridHint').textContent =
     `Each cell is ${round2(grid.W)} × ${round2(grid.H)} mm. ${grid.cells.length} cells fit the puzzle.` +
     (state.grid.fixedWidth ? '' : ' With Fixed width off, Generate looks for the widest cells that still fit the words, starting from the minimum.');
@@ -396,7 +397,6 @@ async function generate(explore) {
 // ---------- inputs ----------
 
 function syncInputs() {
-  $('name').value = state.name;
   for (const el of document.querySelectorAll('[data-path]')) {
     const value = getPath(state, el.dataset.path);
     if (el.type === 'checkbox') el.checked = !!value;
@@ -451,10 +451,6 @@ function buildControls() {
   // Snap typed numbers back into range once editing ends.
   document.addEventListener('change', (e) => e.target.dataset.path && syncInputs());
 
-  $('name').addEventListener('input', () => {
-    state.name = $('name').value.trim() || 'Untitled';
-    persist();
-  });
   $('generate').addEventListener('click', () => generate(true));
   $('rerun').addEventListener('click', () => generate(false));
 
@@ -638,11 +634,20 @@ function download(filename, text, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function loadState(data) {
+// slot: index of the save slot this layout came from, or null for a file
+// or embedded puzzle. Left out, the current slot stays as it is.
+function loadState(data, slot) {
   state = normalise(data);
+  if (slot !== undefined) setCurrentSlot(slot);
   persist();
   syncInputs();
   render();
+}
+
+function setCurrentSlot(slot) {
+  ui.currentSlot = slot;
+  persistUi();
+  renderSlots();
 }
 
 function readSlots() {
@@ -664,46 +669,59 @@ function writeSlots(slots) {
   }
 }
 
+// Each row's name box names what Save will store there. The row the layout
+// was loaded from or last saved to is marked, and its name box also renames
+// the layout on screen.
 function renderSlots() {
   const slots = readSlots();
   const list = $('slots');
   list.replaceChildren();
   slots.forEach((slot, i) => {
+    const current = ui.currentSlot === i && !!slot;
     const li = document.createElement('li');
+    li.classList.toggle('current', current);
     const when = slot ? new Date(slot.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
     li.innerHTML =
       `<span>${i + 1}</span>` +
-      `<input type="text" maxlength="60" placeholder="Empty slot" aria-label="Slot ${i + 1} name" ${slot ? '' : 'disabled'}>` +
+      `<input type="text" maxlength="60" placeholder="Empty slot" aria-label="Slot ${i + 1} name" spellcheck="false">` +
       `<button class="small" data-act="save">Save</button>` +
       `<button class="small" data-act="load" ${slot ? '' : 'disabled'}>Load</button>` +
       `<button class="small" data-act="clear" ${slot ? '' : 'disabled'}>Clear</button>` +
-      (slot ? `<span class="when">Saved ${when}</span>` : '');
+      (slot ? `<span class="when">${current ? 'Currently loaded · ' : ''}Saved ${when}</span>` : '');
     const input = li.querySelector('input');
-    input.value = slot ? slot.name : '';
-    input.addEventListener('change', () => {
-      const all = readSlots();
-      if (!all[i]) return;
-      all[i].name = input.value.trim() || all[i].name;
-      writeSlots(all);
-      renderSlots();
-    });
+    input.value = current ? state.name : slot ? slot.name : '';
+    if (current) {
+      input.addEventListener('input', () => {
+        state.name = input.value.trim() || slot.name;
+        persist();
+        renderInfo();
+      });
+    }
     li.addEventListener('click', (e) => {
       const act = e.target.dataset?.act;
       if (!act) return;
       const all = readSlots();
       if (act === 'save') {
-        if (all[i] && !confirm(`Replace "${all[i].name}" in slot ${i + 1} with the current layout?`)) return;
+        if (all[i] && !current && !confirm(`Replace "${all[i].name}" in slot ${i + 1} with the current layout?`)) return;
+        state.name = input.value.trim() || state.name;
         all[i] = { name: state.name, savedAt: new Date().toISOString(), data: snapshot() };
-        if (writeSlots(all)) status(`Saved "${state.name}" to slot ${i + 1}.`);
+        if (!writeSlots(all)) return;
+        persist();
+        setCurrentSlot(i);
+        renderInfo();
+        status(`Saved "${state.name}" to slot ${i + 1}.`);
       } else if (act === 'load') {
-        loadState(all[i].data);
+        loadState(all[i].data, i);
         status(`Loaded "${all[i].name}" from slot ${i + 1}.`);
       } else if (act === 'clear') {
         if (!confirm(`Clear "${all[i].name}" from slot ${i + 1}?`)) return;
         all[i] = null;
-        if (writeSlots(all)) status(`Cleared slot ${i + 1}.`);
+        if (!writeSlots(all)) return;
+        if (ui.currentSlot === i) ui.currentSlot = null;
+        persistUi();
+        renderSlots();
+        status(`Cleared slot ${i + 1}.`);
       }
-      renderSlots();
     });
     list.append(li);
   });
@@ -720,7 +738,7 @@ function setupEmbedded() {
       const data = await fetchEmbedded(select.value);
       if (!data || typeof data.words !== 'string') throw new Error('not a layout');
       // A puzzle that holds only words keeps the settings already on screen.
-      loadState(data.settings ? data : { ...data, settings: pickSettings(state) });
+      loadState(data.settings ? data : { ...data, settings: pickSettings(state) }, null);
       status(`Loaded the embedded ${label()} puzzle.`);
     } catch {
       status(`Could not load the embedded ${label()} puzzle.`, true);
@@ -762,7 +780,7 @@ function setupFiles() {
       const data = JSON.parse(await file.text());
       const settings = data?.settings ?? data;
       if (!settings || typeof settings !== 'object' || !settings.puzzle || !settings.grid) throw new Error('not a layout');
-      loadState(data);
+      loadState(data, null);
       status(`Loaded "${state.name}" from ${file.name}.`);
     } catch {
       status(`${file.name} is not a word search layout file.`, true);

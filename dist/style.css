@@ -15,8 +15,6 @@ header{min-height:72px;display:flex;align-items:center;gap:28px;padding:10px 36p
 .brand small{font-size:11px;color:#6f7f70;font-weight:400}
 .context,.eyebrow{font-size:10px;letter-spacing:1.6px;font-weight:700;color:#6f7f70}
 .context{margin-left:auto}
-.layout-name{font-size:11px;color:#687b6e;display:flex;align-items:center;gap:8px}
-.layout-name input{width:220px;font-size:14px;font-weight:600}
 input[type=text],input[type=number],select,textarea{background:#fffef8;border:1px solid #d8ddd2;border-radius:6px;padding:5px 7px;color:#294039;font-size:12px}
 main{--left:340px;--right:260px;display:grid;grid-template-columns:var(--left) minmax(0,1fr) var(--right);max-width:1900px;margin:auto}
 main.left-collapsed{--left:44px}
@@ -84,6 +82,9 @@ output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 .slots li{display:grid;grid-template-columns:18px minmax(0,1fr) auto auto auto;gap:6px;align-items:center;font-size:11px;color:#768471}
 .slots input{font-size:12px;width:100%}
 .slots .when{grid-column:2/-1;margin:-2px 0 4px;font-size:10px;color:#8c9480}
+.slots li.current{background:#e3ecdc;border-radius:8px;padding:6px 8px;margin:0 -8px;color:#315945}
+.slots li.current input{font-weight:600;border-color:#9db79a}
+.slots li.current .when{color:#315945;font-weight:600}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .embedded{align-items:center}
 .embedded label{font-size:12px;display:flex;align-items:center;gap:8px}
