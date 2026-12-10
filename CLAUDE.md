@@ -28,12 +28,13 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 
 - All sizes are millimetres. The default puzzle is 490 × 360 mm, matching the knife (die-cut) file.
 - Words read along the iso axes in four directions: UP = NW, DOWN = SE, LEFT = SW, RIGHT = NE.
+- The app always searches all four directions at crossing 100%: words share letters wherever they can, to fit more words and wider cells.
 - Words may share letters where they cross but do not have to. Two words never overlap or run on along the same line.
 - Letters are upright, centred in their cell, and exported as live `<text>`.
 - Reserved zones are stored as brush strokes in mm, not as cell lists, so they survive a change of grid size. A `{ edges: true }` zone (the Paint edges button) reserves every cell cut by the puzzle edge.
 - Edge cells are chosen by `grid.edgeMode`: `bleed` (any part inside) or `most` (90% or more inside). Any other saved value loads as `most`.
-- One candidate (seed, cell width, effort, inputs) must always produce the same layout. Keep the solver and generator free of clocks and `Math.random`; only the worker reads the clock, to enforce `solver.timeLimit`. Generate explores many candidates and stores the winner's seed, cell width and effort in the result, so Run seed can repeat it.
-- A layout is valid when it omits at most `solver.maxOmit` words. Fitness is valid first, then by `solver.prefer`: `words` (most words, then widest cells) or `cells` (widest cells, then most words). A fixed-width layout with no omitted words is perfect and ends the search early.
+- One candidate (seed, cell width, effort, inputs) must always produce the same layout. Keep the solver and generator free of clocks and `Math.random`; only the worker reads the clock, to enforce `solver.timeLimit`. Generate starts from a random seed, explores many candidates and stores the winner's seed, cell width and effort in the result, so a `single` generator job can repeat it.
+- A layout is valid when it omits at most `solver.maxOmit` words. Fitness is valid first, then most words, then widest cells (the generator's `prefer: 'cells'` option, unused by the app, puts widest cells first). A fixed-width layout with no omitted words is perfect and ends the search early.
 - With a variable width the layout is drawn and exported at `result.cellWidth`, not `grid.cellWidth`. Use `model.gridSettings` for geometry.
 - The search maximises the number of words placed, then letters placed. Capacity is limited by cells: each cell holds one letter and at most one word per axis.
 - SVG layers are top-level groups with stable ids: `zones`, `grid`, `outline`, `answers`, `letters` (with `letters-words` and `letters-filler` inside). Ben's workflow depends on these names.

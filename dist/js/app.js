@@ -27,7 +27,7 @@ const defaults = () => ({
   grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most', fixedWidth: true },
   text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
   words: SAMPLE_WORDS,
-  solver: { directions: { UP: true, DOWN: true, LEFT: true, RIGHT: true }, crossing: 50, filler: 'random', maxOmit: 0, prefer: 'words', timeLimit: 10, seed: 1 },
+  solver: { filler: 'random', maxOmit: 0, timeLimit: 10 },
   zones: [],
   layers: { zones: true, grid: true, outline: true, answers: true, letters: true },
   exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true },
@@ -38,7 +38,7 @@ const LIMITS = {
   'puzzle.width': [50, 2000], 'puzzle.height': [50, 2000],
   'grid.cellWidth': [4, 200], 'grid.angle': [10, 45],
   'grid.offsetX': [-200, 200], 'grid.offsetY': [-200, 200], 'grid.margin': [0, 200],
-  'text.fontSize': [1, 100], 'solver.crossing': [0, 100], 'solver.seed': [0, 4294967295],
+  'text.fontSize': [1, 100],
   'solver.maxOmit': [0, 1000], 'solver.timeLimit': [1, 600],
 };
 
@@ -62,19 +62,14 @@ function normalise(data) {
     const v = Number(getPath(src, path));
     setPath(out, path, Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : getPath(base, path));
   }
-  out.solver.seed = Math.floor(out.solver.seed);
   out.solver.maxOmit = Math.floor(out.solver.maxOmit);
   if (typeof src.grid?.fixedWidth === 'boolean') out.grid.fixedWidth = src.grid.fixedWidth;
-  if (src.solver?.prefer === 'cells') out.solver.prefer = 'cells';
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
   if (typeof src.words === 'string') out.words = src.words;
   if (src.grid?.edgeMode === 'bleed') out.grid.edgeMode = 'bleed';
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';
-  for (const name of DIRECTION_NAMES) {
-    if (typeof src.solver?.directions?.[name] === 'boolean') out.solver.directions[name] = src.solver.directions[name];
-  }
   for (const group of ['layers', 'exportLayers']) {
     for (const { id } of LAYERS) if (typeof src[group]?.[id] === 'boolean') out[group][id] = src[group][id];
   }
@@ -143,8 +138,7 @@ function gridFor(cellWidth) {
 const geometrySignature = (cellWidth) => JSON.stringify([state.puzzle, gridFor(cellWidth)]);
 const inputSignature = (reserved) =>
   JSON.stringify([
-    parseWords(state.words), state.solver.directions, state.solver.crossing, state.solver.filler,
-    state.solver.maxOmit, state.grid.fixedWidth, state.solver.prefer, [...reserved].sort(),
+    parseWords(state.words), state.solver.filler, state.solver.maxOmit, state.grid.fixedWidth, [...reserved].sort(),
   ]);
 
 function status(message, isError = false) {
@@ -232,9 +226,7 @@ function renderInfo() {
   const longest = words.reduce((m, w) => Math.max(m, w.length), 0);
   $('wordsHint').textContent =
     `${words.length} words, ${letterTotal} letters, longest ${longest}. One word per line; spaces and punctuation are removed.`;
-  $('crossingOut').textContent = `${state.solver.crossing}%`;
   $('cellWidthLabel').textContent = state.grid.fixedWidth ? 'Cell width' : 'Minimum cell width';
-  $('preferField').hidden = state.grid.fixedWidth;
   $('omitHint').textContent = state.solver.maxOmit
     ? `A layout counts when it places at least ${Math.max(0, words.length - state.solver.maxOmit)} of the ${words.length} words.`
     : 'A layout only counts when it places every word.';
@@ -260,7 +252,7 @@ function renderInfo() {
   const isStale = result && result.inputs !== inputSignature(reserved);
   stale.hidden = !!result && !isStale;
   stale.textContent = result
-    ? 'The words, zones or arrangement settings have changed since this layout was generated. Generate again to update the letters.'
+    ? 'The words, zones or search settings have changed since this layout was generated. Generate again to update the letters.'
     : 'No letters yet. Press Generate to arrange the words.';
 
   const list = $('wordlist');
@@ -301,7 +293,6 @@ let running = null;
 function setRunning(run) {
   running = run;
   $('generate').textContent = run ? 'Stop ■' : 'Generate ↻';
-  $('rerun').disabled = !!run;
 }
 
 function progressText(p, timeLimit, single) {
@@ -350,30 +341,19 @@ function runSearch(job, timeLimit) {
   });
 }
 
-// explore: try many layouts within the time limit and keep the fittest.
-// Otherwise repeat the one layout that the seed shown stands for.
-async function generate(explore) {
+// Try many layouts within the time limit and keep the fittest. Words run in
+// every direction and cross wherever they can.
+async function generate() {
   if (running) return running.worker.postMessage({ type: 'stop' });
-  if (explore) state.solver.seed = Math.floor(Math.random() * 1e9);
   syncInputs();
   rebuildModel();
   const words = parseWords(state.words);
   if (!words.length) return status('Add at least one word before generating.', true);
-  if (!DIRECTION_NAMES.some((d) => state.solver.directions[d])) return status('Tick at least one direction.', true);
-  const previous = state.result;
-  const job = JSON.parse(JSON.stringify({ puzzle: state.puzzle, grid: state.grid, zones: state.zones, words, solver: state.solver }));
-  if (!explore) {
-    const same = previous && previous.seed === state.solver.seed;
-    job.single = {
-      seed: state.solver.seed,
-      cellWidth: same && !state.grid.fixedWidth ? previous.cellWidth : state.grid.cellWidth,
-      effort: (same && previous.effort) || 'thorough',
-    };
-  }
+  const job = JSON.parse(JSON.stringify({ puzzle: state.puzzle, grid: state.grid, zones: state.zones, words }));
+  job.solver = { crossing: 100, filler: state.solver.filler, maxOmit: state.solver.maxOmit, seed: Math.floor(Math.random() * 1e9) };
   status('Searching…');
   const { result, reason } = await runSearch(job, state.solver.timeLimit);
   if (!result) return status('There are no free cells to put letters in.', true);
-  state.solver.seed = result.seed;
   state.result = { ...result, geometry: geometrySignature(result.cellWidth) };
   // The zones are read against the grid the layout was built on.
   rebuildModel();
@@ -390,7 +370,7 @@ async function generate(explore) {
   let summary;
   if (!missed) summary = `Placed all ${words.length} words${where}.`;
   else if (result.valid) summary = `Placed ${placed} of ${words.length} words${where}, within the ${state.solver.maxOmit} you allow to omit.`;
-  else summary = `Only ${placed} of ${words.length} words fit${where}, and you allow ${state.solver.maxOmit} to be omitted. Showing the best layout found: try a longer search, more crossing, smaller cells or fewer reserved cells.`;
+  else summary = `Only ${placed} of ${words.length} words fit${where}, and you allow ${state.solver.maxOmit} to be omitted. Showing the best layout found: try a longer search, smaller cells or fewer reserved cells.`;
   status(`${summary}${tried} tried${ending}`, !result.valid);
 }
 
@@ -423,9 +403,6 @@ function onInput(el) {
 }
 
 function buildControls() {
-  $('directions').innerHTML = DIRECTION_NAMES.map(
-    (name) => `<label><input type="checkbox" data-path="solver.directions.${name}"> ${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})</label>`,
-  ).join('');
   $('layers').innerHTML =
     LAYERS.map((l) => `<label><input type="checkbox" data-layer="${l.id}"> ${l.label}</label>`).join('') +
     '<label><input type="checkbox" id="showStats"> Stats</label>';
@@ -451,8 +428,7 @@ function buildControls() {
   // Snap typed numbers back into range once editing ends.
   document.addEventListener('change', (e) => e.target.dataset.path && syncInputs());
 
-  $('generate').addEventListener('click', () => generate(true));
-  $('rerun').addEventListener('click', () => generate(false));
+  $('generate').addEventListener('click', () => generate());
 
   for (const button of document.querySelectorAll('[data-tool]')) {
     button.addEventListener('click', () => {
