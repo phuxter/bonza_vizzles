@@ -166,17 +166,20 @@ function strokeCovers(stroke, x, y) {
 }
 
 // Keys of cells reserved for feature art. Zones apply in order and the latest
-// one covering a cell decides it. A zone is either a brush stroke in mm
-// ({ erase, r, pts }), which covers cells whose centre it reaches, or
-// { edges: true }, which covers every cell cut by the puzzle edge.
+// one covering a cell decides it. A zone is one of:
+//   { erase, tiles: [[x, y], …] }  the cells that contain those points (mm)
+//   { erase, r, pts }              a round brush stroke in mm, covering cells
+//                                  whose centre it reaches
+//   { edges: true }                every cell cut by the puzzle edge
 export function reservedKeys(gridModel, zones) {
   const reserved = new Set();
   if (!zones.length) return reserved;
+  const tileKeys = zones.map((zone) => zone.tiles && new Set(zone.tiles.map(([x, y]) => cellKey(...pointToCell(gridModel, x, y)))));
   for (const cell of gridModel.cells) {
     const isEdge = cell.inside < 1 - 1e-6;
     for (let i = zones.length - 1; i >= 0; i--) {
       const zone = zones[i];
-      if (zone.edges ? isEdge : strokeCovers(zone, cell.x, cell.y)) {
+      if (zone.edges ? isEdge : zone.tiles ? tileKeys[i].has(cell.key) : strokeCovers(zone, cell.x, cell.y)) {
         if (!zone.erase) reserved.add(cell.key);
         break;
       }

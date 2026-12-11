@@ -1,5 +1,5 @@
 // Word Search Studio: UI, state and persistence.
-import { buildGrid, reservedKeys, pointToCell, cellKey, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
+import { buildGrid, reservedKeys, pointToCell, diamondPoints, cellKey, DIRECTIONS, DIRECTION_NAMES } from './grid.js';
 import { parseWords } from './solver.js';
 import { createGenerator } from './generator.js';
 import { VERSION } from './version.js';
@@ -54,6 +54,8 @@ function setPath(obj, path, value) {
   keys.reduce((o, k) => o[k], obj)[last] = value;
 }
 
+const isPoint = (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+
 // Coerce loaded data (autosave, slot or file) into a complete, valid state.
 // Settings are read from the `settings` section, or from the top level of
 // version 1 files.
@@ -79,17 +81,19 @@ function normalise(data) {
   }
   if (Array.isArray(src.zones)) {
     out.zones = src.zones
-      .filter((z) => z && (z.edges === true || (!z.edge && Number.isFinite(z.r) && Array.isArray(z.pts))))
+      .filter((z) => z && (z.edges === true || Array.isArray(z.tiles) || (!z.edge && Number.isFinite(z.r) && Array.isArray(z.pts))))
       .map((z) =>
         z.edges
           ? { edges: true }
+          : z.tiles
+          ? { erase: !!z.erase, tiles: z.tiles.filter(isPoint).map((p) => [p[0], p[1]]) }
           : {
               erase: !!z.erase,
               r: z.r,
-              pts: z.pts.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]),
+              pts: z.pts.filter(isPoint).map((p) => [p[0], p[1]]),
             },
       )
-      .filter((z) => z.edges || z.pts.length);
+      .filter((z) => z.edges || (z.tiles || z.pts).length);
   }
   const r = src.result;
   if (r && typeof r.letters === 'object' && Array.isArray(r.placements)) {
@@ -143,7 +147,7 @@ function persistUi() {
 }
 
 // View-only state that is never saved.
-const view = { tool: 'view', brush: 14, stroke: null, refUrl: null, refOpacity: 0.45 };
+const view = { tool: 'view', stroke: null, refUrl: null, refOpacity: 0.45 };
 let model = null;
 
 const round2 = (x) => Math.round(x * 100) / 100;
@@ -201,11 +205,10 @@ function setupPreview() {
     svg.append(g);
     layerNodes[id] = g;
   }
-  const cursor = document.createElementNS(SVG_NS, 'circle');
+  const cursor = document.createElementNS(SVG_NS, 'polygon');
   cursor.id = 'cursor';
   cursor.setAttribute('fill', 'none');
   cursor.setAttribute('stroke', '#111');
-  cursor.setAttribute('stroke-dasharray', '2 2');
   cursor.setAttribute('vector-effect', 'non-scaling-stroke');
   cursor.style.display = 'none';
   svg.append(cursor);
@@ -249,7 +252,6 @@ function renderInfo() {
   $('omitHint').textContent = state.solver.maxOmit
     ? `A layout counts when it places at least ${Math.max(0, words.length - state.solver.maxOmit)} of the ${words.length} words.`
     : 'A layout only counts when it places every word.';
-  $('brushOut').textContent = `${view.brush} mm`;
 
   const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
   let html = metric('Cells', grid.cells.length) + metric('Reserved', reserved.size) + metric('For letters', usable);
@@ -502,7 +504,6 @@ function syncInputs() {
   }
   for (const el of document.querySelectorAll('[data-layer]')) el.checked = state.layers[el.dataset.layer];
   for (const el of document.querySelectorAll('[data-export-layer]')) el.checked = state.exportLayers[el.dataset.exportLayer];
-  $('brush').value = view.brush;
 }
 
 function onInput(el) {
@@ -589,10 +590,6 @@ function buildControls() {
       applyPanels();
     });
   }
-  $('brush').addEventListener('input', () => {
-    view.brush = Number($('brush').value);
-    $('brushOut').textContent = `${view.brush} mm`;
-  });
   $('undoZone').addEventListener('click', undoZone);
   $('clearZones').addEventListener('click', () => {
     if (!state.zones.length || !confirm('Remove every reserved zone?')) return;
@@ -632,7 +629,7 @@ function buildControls() {
 const TOOL_TEXT = {
   view: ['View', 'Pick Exclude zones above the preview to mark the areas kept for feature art.'],
   jumble: ['Jumble', 'Badges mark the letters that make up each jumble word. Point at a word under the preview to pick out its badges.'],
-  zones: ['Exclude zones', 'Drag on the preview to exclude cells from the word search. Start the drag on an excluded cell to bring cells back instead.'],
+  zones: ['Exclude zones', 'Click a tile to exclude it from the word search, or drag across several. Click or start the drag on an excluded tile to bring tiles back instead.'],
 };
 
 // The right-hand panel shows the options for the selected tool.
@@ -649,7 +646,7 @@ function renderToolPanel() {
     ? `Reserves every cell that is not fully inside the puzzle. ${open} of ${edgeCells.length} edge cells are still open.`
     : 'Every cell is fully inside the puzzle, so there are no edge cells to reserve.';
   $('undoZone').disabled = $('clearZones').disabled = !state.zones.length;
-  $('zoneHint').textContent = `${model.reserved.size} cells reserved. Undo removes the latest stroke or edge fill.`;
+  $('zoneHint').textContent = `${model.reserved.size} cells reserved. Undo removes the latest click, drag or edge fill.`;
 }
 
 function applyPanels() {
@@ -687,16 +684,36 @@ function pointerMm(e) {
   return [round2(p.x), round2(p.y)];
 }
 
+// The grid cell under a point in mm, if there is one.
+function cellAt([x, y]) {
+  return model.grid.index.get(cellKey(...pointToCell(model.grid, x, y)));
+}
+
 function setupPainting() {
   const cursor = $('cursor');
   const moveCursor = (e) => {
     const show = view.tool !== 'view';
     cursor.style.display = show ? '' : 'none';
     if (!show) return;
-    const [x, y] = pointerMm(e);
-    cursor.setAttribute('cx', x);
-    cursor.setAttribute('cy', y);
-    cursor.setAttribute('r', view.brush);
+    const cell = cellAt(pointerMm(e));
+    cursor.style.display = cell ? '' : 'none';
+    if (cell) cursor.setAttribute('points', diamondPoints(model.grid, cell.x, cell.y).map((p) => p.join(',')).join(' '));
+  };
+  // Add the tile under each point from the last pointer position to this
+  // one, so a fast drag leaves no gaps.
+  const extend = (to) => {
+    const from = view.stroke.last;
+    const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (model.grid.H / 3)));
+    let added = false;
+    for (let s = 0; s <= steps; s++) {
+      const cell = cellAt([from[0] + ((to[0] - from[0]) * s) / steps, from[1] + ((to[1] - from[1]) * s) / steps]);
+      if (!cell || view.stroke.keys.has(cell.key)) continue;
+      view.stroke.keys.add(cell.key);
+      view.stroke.tiles.push([round2(cell.x), round2(cell.y)]);
+      added = true;
+    }
+    view.stroke.last = to;
+    return added;
   };
   svg.addEventListener('pointerdown', (e) => {
     if (view.tool === 'view' || e.button !== 0) return;
@@ -704,22 +721,19 @@ function setupPainting() {
     // A gesture that starts on an excluded cell erases; any other paints.
     const start = pointerMm(e);
     const erase = model.reserved.has(cellKey(...pointToCell(model.grid, start[0], start[1])));
-    view.stroke = { erase, r: view.brush, pts: [start] };
+    view.stroke = { erase, tiles: [], keys: new Set(), last: start };
+    extend(start);
     render(['zones', 'letters', 'jumble']);
   });
   svg.addEventListener('pointermove', (e) => {
     moveCursor(e);
     if (!view.stroke) return;
-    const p = pointerMm(e);
-    const last = view.stroke.pts[view.stroke.pts.length - 1];
-    // Skip points that barely moved to keep strokes compact.
-    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < Math.max(1, view.brush / 4)) return;
-    view.stroke.pts.push(p);
-    render(['zones', 'letters', 'jumble']);
+    if (extend(pointerMm(e))) render(['zones', 'letters', 'jumble']);
   });
   const finish = () => {
     if (!view.stroke) return;
-    state.zones.push(view.stroke);
+    const { erase, tiles } = view.stroke;
+    if (tiles.length) state.zones.push({ erase, tiles });
     view.stroke = null;
     persist();
     render(['zones', 'letters', 'jumble']);

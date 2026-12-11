@@ -33,6 +33,10 @@ const zones = [
   { erase: true, r: 15, pts: [[120, 120]] },
 ];
 const reserved = reservedKeys(grid, zones);
+const tile = grid.cells.find((c) => !reserved.has(c.key) && c.inside === 1);
+const withTile = reservedKeys(grid, [...zones, { erase: false, tiles: [[tile.x + 1, tile.y]] }]);
+assert.ok(withTile.has(tile.key) && withTile.size === reserved.size + 1, 'a tile zone reserves exactly the cell under its point');
+assert.equal(reservedKeys(grid, [...zones, { erase: false, tiles: [[tile.x, tile.y]] }, { erase: true, tiles: [[tile.x, tile.y]] }]).size, reserved.size, 'an erase tile brings the cell back');
 assert.ok(reserved.size > 20, 'zone reserves cells');
 const cells = grid.cells.filter((c) => !reserved.has(c.key));
 
