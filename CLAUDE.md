@@ -28,8 +28,8 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 ## Rules of the domain
 
 - All sizes are millimetres. The default puzzle is 490 × 360 mm, matching the knife (die-cut) file.
-- Words read along the iso axes in four directions: UP = NW, DOWN = SE, LEFT = SW, RIGHT = NE.
-- The app always searches all four directions at crossing 100%: words share letters wherever they can, to fit more words and wider cells.
+- Words read in up to six directions on three axes: the iso diagonals UP = NW (shown as Up-left), DOWN = SE (Down-right), LEFT = SW (Down-left), RIGHT = NE (Up-right), and the vertical NORTH (Up) and SOUTH (Down), which step to the tile directly above or below, a cell height apart. `solver.directions` holds a checkbox per direction; all are on by default. The keys are stored in saved results and in the SVG's `data-direction`, so keep them.
+- The app always searches at crossing 100%: words share letters wherever they can, to fit more words and wider cells.
 - Words may share letters where they cross but do not have to. Two words never overlap or run on along the same line.
 - Letters are upright, centred in their cell, and exported as live `<text>`.
 - Reserved zones are stored as points in mm, not as cell keys, so they survive a change of grid size. Clicking or dragging excludes one tile at a time (`{ erase, tiles }`, the centres of the tiles touched); older layouts may also hold round brush strokes (`{ erase, r, pts }`). A `{ edges: true }` zone (the Paint edges button) reserves every cell cut by the puzzle edge.
@@ -37,7 +37,7 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 - One candidate (seed, cell width, effort, inputs) must always produce the same layout. Keep the solver and generator free of clocks and `Math.random`; only the worker reads the clock, to enforce `solver.timeLimit`. Generate starts from a random seed, explores many candidates and stores the winner's seed, cell width and effort in the result, so a `single` generator job can repeat it.
 - A layout is valid when it omits at most `solver.maxOmit` words. Fitness is valid first, then most words, then widest cells (the generator's `prefer: 'cells'` option, unused by the app, puts widest cells first). A fixed-width layout with no omitted words is perfect and ends the search early.
 - With a variable width the layout is drawn and exported at `result.cellWidth`, not `grid.cellWidth`. Use `model.gridSettings` for geometry.
-- The search maximises the number of words placed, then letters placed. Capacity is limited by cells: each cell holds one letter and at most one word per axis.
+- The search maximises the number of words placed, then letters placed. Capacity is limited by cells: each cell holds one letter and at most one word per axis. With the stand-in Island zones the vertical axis adds about 3 to 5 words at a given cell width.
 - SVG layers are top-level groups with stable ids: `zones`, `grid`, `outline`, `answers`, `letters` (with `letters-words` and `letters-filler` inside), `jumble` (one `jumble-N` group per jumble word). Ben's workflow depends on these names.
 - Saved JSON carries `version`. A layout file has a `settings` section (puzzle, grid, text, solver, layers, exportLayers) beside the puzzle's own `name`, `words`, `zones`, `result` and `jumble` (`words` plus the laid-out `result`). `normalise()` in `app.js` must keep loading older files (version 1 had the settings at the top level).
 

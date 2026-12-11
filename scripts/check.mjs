@@ -64,8 +64,15 @@ const again = solve(cells, words, { seed: 42, crossing: 50 });
 assert.deepEqual(again.letters, result.letters, 'same seed gives same layout');
 const noCross = solve(cells, words, { seed: 7, crossing: 0 });
 assert.equal(noCross.stats.crossings, 0, 'crossing 0 means no shared letters');
-const upOnly = solve(cells, words, { seed: 7, directions: { DOWN: false, LEFT: false, RIGHT: false } });
+const upOnly = solve(cells, words, { seed: 7, directions: { DOWN: false, LEFT: false, RIGHT: false, NORTH: false, SOUTH: false } });
 assert.ok(upOnly.placements.every((p) => p.dir === 'UP'), 'direction filter respected');
+const vertical = solve(cells, words, { seed: 7, directions: { UP: false, DOWN: false, LEFT: false, RIGHT: false } });
+assert.ok(vertical.placements.length > 0 && vertical.placements.every((p) => p.dir === 'NORTH' || p.dir === 'SOUTH'), 'words can run straight up and down');
+for (const p of vertical.placements) {
+  const [a, b] = p.cells.slice(0, 2).map((key) => grid.index.get(key));
+  assert.ok(Math.abs(a.x - b.x) < 1e-9 && Math.sign(b.y - a.y) === (p.dir === 'SOUTH' ? 1 : -1), 'vertical words keep one x and step by a cell height');
+}
+assert.ok(result.placements.some((p) => p.dir === 'NORTH' || p.dir === 'SOUTH'), 'all six directions are used by default');
 
 // A crowded grid: more effort never places fewer words, and stays repeatable.
 const crowded = grid.cells.slice(0, 150);

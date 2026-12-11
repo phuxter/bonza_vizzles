@@ -6,11 +6,15 @@
 //   y = originY + (u + v) * H / 2
 // where W and H are the diamond's full width and height.
 
+// Reading directions come in opposite pairs, one pair per axis: the two iso
+// diagonals and the vertical line through a cell's top and bottom neighbours.
 export const DIRECTIONS = {
-  UP: { du: -1, dv: 0, axis: 1, label: 'Up', compass: 'NW' },
-  DOWN: { du: 1, dv: 0, axis: 1, label: 'Down', compass: 'SE' },
-  LEFT: { du: 0, dv: 1, axis: 2, label: 'Left', compass: 'SW' },
-  RIGHT: { du: 0, dv: -1, axis: 2, label: 'Right', compass: 'NE' },
+  UP: { du: -1, dv: 0, axis: 1, label: 'Up-left', compass: 'NW' },
+  DOWN: { du: 1, dv: 0, axis: 1, label: 'Down-right', compass: 'SE' },
+  LEFT: { du: 0, dv: 1, axis: 2, label: 'Down-left', compass: 'SW' },
+  RIGHT: { du: 0, dv: -1, axis: 2, label: 'Up-right', compass: 'NE' },
+  NORTH: { du: -1, dv: -1, axis: 3, label: 'Up', compass: 'N' },
+  SOUTH: { du: 1, dv: 1, axis: 3, label: 'Down', compass: 'S' },
 };
 export const DIRECTION_NAMES = Object.keys(DIRECTIONS);
 

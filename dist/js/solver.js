@@ -66,6 +66,7 @@ export const EFFORTS = {
 
 // The board: one letter per cell and, per axis, the word that owns the cell.
 // Two words may share a cell only where they cross on different axes.
+// Direction index d has opposite d ^ 1 and axis d >> 1.
 class Board {
   constructor(n, next, words, dirIdx) {
     this.n = n;
@@ -74,7 +75,7 @@ class Board {
     this.codes = words.map((w) => Uint8Array.from(w, (ch) => ch.charCodeAt(0)));
     this.dirIdx = dirIdx;
     this.letters = new Uint8Array(n);
-    this.own = [new Int16Array(n).fill(-1), new Int16Array(n).fill(-1)];
+    this.own = Array.from({ length: next.length / 2 }, () => new Int16Array(n).fill(-1));
     // Per word: direction index and start cell, or -1 when unplaced.
     this.dir = new Int8Array(words.length).fill(-1);
     this.start = new Int32Array(words.length).fill(-1);
@@ -123,10 +124,9 @@ class Board {
   remove(w) {
     const d = this.dir[w];
     const own = this.own[d >> 1];
-    const other = this.own[1 - (d >> 1)];
     for (let k = 0, i = this.start[w]; k < this.codes[w].length; k++, i = this.next[d][i]) {
       own[i] = -1;
-      if (other[i] < 0) this.letters[i] = 0;
+      if (this.own.every((axis) => axis[i] < 0)) this.letters[i] = 0;
     }
     this.dirCount[d]--;
     this.dir[w] = -1;
@@ -192,7 +192,6 @@ class Board {
   blockers(w, start, d) {
     const codes = this.codes[w];
     const own = this.own[d >> 1];
-    const other = this.own[1 - (d >> 1)];
     const found = new Set();
     const before = this.next[d ^ 1][start];
     if (before >= 0 && own[before] >= 0) found.add(own[before]);
@@ -200,7 +199,7 @@ class Board {
     for (let k = 0; k < codes.length; k++) {
       if (i < 0) return null;
       if (own[i] >= 0) found.add(own[i]);
-      if (other[i] >= 0 && this.letters[i] !== codes[k]) found.add(other[i]);
+      if (this.letters[i] !== codes[k]) for (const axis of this.own) if (axis[i] >= 0) found.add(axis[i]);
       i = this.next[d][i];
     }
     if (i >= 0 && own[i] >= 0) found.add(own[i]);
@@ -209,13 +208,13 @@ class Board {
 
   crossings() {
     let count = 0;
-    for (let i = 0; i < this.n; i++) if (this.own[0][i] >= 0 && this.own[1][i] >= 0) count++;
+    for (let i = 0; i < this.n; i++) if (this.own.filter((axis) => axis[i] >= 0).length > 1) count++;
     return count;
   }
 
   snapshot() {
     return {
-      letters: this.letters.slice(), own0: this.own[0].slice(), own1: this.own[1].slice(),
+      letters: this.letters.slice(), own: this.own.map((axis) => axis.slice()),
       dir: this.dir.slice(), start: this.start.slice(), dirCount: this.dirCount.slice(),
       placed: this.placed, placedLetters: this.placedLetters,
     };
@@ -223,8 +222,7 @@ class Board {
 
   restore(s) {
     this.letters.set(s.letters);
-    this.own[0].set(s.own0);
-    this.own[1].set(s.own1);
+    this.own.forEach((axis, a) => axis.set(s.own[a]));
     this.dir.set(s.dir);
     this.start.set(s.start);
     this.dirCount.set(s.dirCount);
@@ -254,7 +252,8 @@ function shuffle(list, rng) {
 // blocks it, or clearing a random handful. A move is kept unless it places
 // fewer words. The same inputs, seed and effort always give the same layout.
 //
-// options: { directions: { UP, DOWN, LEFT, RIGHT }, crossing: 0..100,
+// options: { directions: { [name in DIRECTIONS]: false to leave it out },
+//            crossing: 0..100,
 //            filler: 'random' | 'wordletters', seed, effort: key of EFFORTS }
 export function createSolver(cells, words, options = {}) {
   const seed = (options.seed ?? 1) >>> 0;

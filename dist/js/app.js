@@ -28,7 +28,7 @@ const defaults = () => ({
   grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most', fixedWidth: true },
   text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
   words: SAMPLE_WORDS,
-  solver: { filler: 'random', maxOmit: 0, timeLimit: 10 },
+  solver: { directions: Object.fromEntries(DIRECTION_NAMES.map((name) => [name, true])), filler: 'random', maxOmit: 0, timeLimit: 10 },
   zones: [],
   layers: { zones: true, grid: true, outline: true, answers: true, letters: true, jumble: true },
   exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true, jumble: true },
@@ -76,6 +76,9 @@ function normalise(data) {
   if (typeof src.text?.fontFamily === 'string' && src.text.fontFamily.trim()) out.text.fontFamily = src.text.fontFamily;
   if (typeof src.text?.bold === 'boolean') out.text.bold = src.text.bold;
   if (src.solver?.filler === 'wordletters') out.solver.filler = 'wordletters';
+  for (const name of DIRECTION_NAMES) {
+    if (typeof src.solver?.directions?.[name] === 'boolean') out.solver.directions[name] = src.solver.directions[name];
+  }
   for (const group of ['layers', 'exportLayers']) {
     for (const { id } of LAYERS) if (typeof src[group]?.[id] === 'boolean') out[group][id] = src[group][id];
   }
@@ -159,7 +162,7 @@ function gridFor(cellWidth) {
 const geometrySignature = (cellWidth) => JSON.stringify([state.puzzle, gridFor(cellWidth)]);
 const inputSignature = (reserved) =>
   JSON.stringify([
-    parseWords(state.words), state.solver.filler, state.solver.maxOmit, state.grid.fixedWidth, [...reserved].sort(),
+    parseWords(state.words), state.solver.directions, state.solver.filler, state.solver.maxOmit, state.grid.fixedWidth, [...reserved].sort(),
   ]);
 
 function status(message, isError = false) {
@@ -466,15 +469,16 @@ function showResult(result) {
 
 // Try many layouts within the time limit and keep the fittest. The best one
 // so far is drawn while the search runs. Words run in
-// every direction and cross wherever they can.
+// every ticked direction and cross wherever they can.
 async function generate() {
   if (running) return running.worker.postMessage({ type: 'stop' });
   syncInputs();
   rebuildModel();
   const words = parseWords(state.words);
   if (!words.length) return status('Add at least one word before generating.', true);
+  if (!DIRECTION_NAMES.some((name) => state.solver.directions[name])) return status('Tick at least one direction.', true);
   const job = JSON.parse(JSON.stringify({ puzzle: state.puzzle, grid: state.grid, zones: state.zones, words }));
-  job.solver = { crossing: 100, filler: state.solver.filler, maxOmit: state.solver.maxOmit, seed: Math.floor(Math.random() * 1e9) };
+  job.solver = { directions: { ...state.solver.directions }, crossing: 100, filler: state.solver.filler, maxOmit: state.solver.maxOmit, seed: Math.floor(Math.random() * 1e9) };
   status('Searching…');
   const { result, reason } = await runSearch(job, state.solver.timeLimit);
   if (!result) return status('There are no free cells to put letters in.', true);
@@ -522,6 +526,10 @@ function onInput(el) {
 }
 
 function buildControls() {
+  // Opposite directions sit side by side.
+  $('directions').innerHTML = DIRECTION_NAMES.map(
+    (name) => `<label><input type="checkbox" data-path="solver.directions.${name}"> ${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})</label>`,
+  ).join('');
   $('layers').innerHTML =
     LAYERS.map((l) => `<label><input type="checkbox" data-layer="${l.id}"> ${l.label}</label>`).join('') +
     '<label><input type="checkbox" id="showStats"> Stats</label>';
