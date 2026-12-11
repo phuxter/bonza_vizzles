@@ -9,12 +9,27 @@
 <body>
 <header>
   <a class="brand" href="#">◈ <span>Word Search Studio</span> <small id="version"></small></a>
+  <div class="tabs" role="radiogroup" aria-label="Mode">
+    <button data-mode="search">Word Search</button>
+    <button data-mode="jumble">Jumble</button>
+  </div>
   <span class="context" id="context"></span>
 </header>
 <main>
   <aside id="leftPanel" class="side left">
     <button class="collapse" data-collapse="left" aria-expanded="true" title="Hide or show the inputs panel"><span class="arrow"></span><span class="collapse-label">Inputs</span></button>
-    <div class="side-body">
+    <div class="side-body" id="jumbleInputs" hidden>
+    <div class="eyebrow">JUMBLE</div>
+    <h1>Scatter the jumbles.</h1>
+    <p class="intro">Each jumble word is collected from single letters around the puzzle. List the words, then press Layout jumbles to pick a letter on the puzzle for each one.</p>
+    <section class="group">
+      <h3>Jumble words</h3>
+      <textarea id="jumbleWords" data-path="jumble.words" spellcheck="false" aria-label="Jumble word list, one per line"></textarea>
+      <p class="hint" id="jumbleHint"></p>
+      <p class="hint">Letters already on the puzzle are used: spare letters first, then letters inside word search words. No letter carries two badges. The badge number is the word's place in this list.</p>
+    </section>
+    </div>
+    <div class="side-body" id="searchInputs">
     <div class="eyebrow">INPUTS</div>
     <h1>Lay out the letters.</h1>
     <p class="intro">Set the puzzle and grid size, list the words, paint the areas kept for feature art, then generate.</p>
@@ -92,13 +107,15 @@
 
   <section class="workspace">
     <div class="toolbar">
-      <div class="tabs" role="radiogroup" aria-label="Tool">
+      <div class="tabs" id="toolTabs" role="radiogroup" aria-label="Tool">
         <button data-tool="view" class="active">View</button>
         <button data-tool="zones">Exclude zones</button>
       </div>
       <span class="spacer"></span>
       <span id="countdown" class="countdown" title="Search time left" hidden></span>
       <button id="generate" class="primary">Generate ↻</button>
+      <button id="clearJumbles" hidden>Clear badges</button>
+      <button id="layoutJumbles" class="primary" hidden>Layout jumbles ↻</button>
     </div>
     <div class="stage" id="stage"><svg id="preview" role="img" aria-label="Word search layout preview"></svg></div>
     <p id="stale" class="notice" hidden></p>
@@ -115,7 +132,7 @@
         </div>
         <div>
           <h2>JSON layout file</h2>
-          <p class="hint">Everything needed to reopen this layout on another computer: its settings section, words, zones and the generated letters.</p>
+          <p class="hint">Everything needed to reopen this layout on another computer: its settings section, words, zones, the generated letters and the jumble words with their badges.</p>
           <div class="actions">
             <button id="saveJson">Export JSON ↓</button>
             <button id="loadJson">Load JSON ↑</button>

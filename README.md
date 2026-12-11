@@ -16,7 +16,8 @@ Then open http://127.0.0.1:8135/. Keep the terminal open; Ctrl+C stops it.
 2. List the words, one per line.
 3. Choose **Exclude zones** and brush over the areas kept for feature art. A drag that starts on an excluded cell erases instead. Load a sketch under **Tracing image** to paint over it. **Paint edges** in the tools panel reserves every cell that is not fully inside the puzzle. Both side panels collapse with the arrow at their top.
 4. Press **Generate**. It tries many layouts for up to the **Search time** and keeps the fittest; a countdown beside the button shows the time left, the best layout so far is drawn while it searches, and **Stop** keeps it. Words always run in all four directions and share letters wherever they can. **Allowed number of words to omit** sets how many words a layout may leave out and still count. Untick **Fixed width** to make the cell width a minimum: the search then looks for the widest cells that still fit the words.
-5. Save to one of nine browser slots (the layout is named in its slot; the loaded slot is marked "Currently loaded"), export a JSON layout file, or export the SVG.
+5. Switch to **Jumble** in the header to add jumble words: list them and press **Layout jumbles**. Each letter of each word gets a numbered badge on a letter already on the puzzle (1 for the first word, and so on). Generating the word search again clears the badges.
+6. Save to one of nine browser slots (the layout is named in its slot; the loaded slot is marked "Currently loaded"), export a JSON layout file, or export the SVG.
 
 Three 100-word puzzles are built in (Island, Space, Medieval): pick one under **Embedded puzzle** and press **Load embedded**. When running locally, **Save to embedded** writes the current layout back to `dist/embedded/<name>.json`.
 

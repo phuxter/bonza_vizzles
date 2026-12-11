@@ -4,6 +4,7 @@ import { parseWords } from './solver.js';
 import { createGenerator } from './generator.js';
 import { VERSION } from './version.js';
 import { EMBEDDED, fetchEmbedded, canSaveEmbedded, saveEmbedded } from './embedded.js';
+import { assignJumbles, lettersBasis } from './jumble.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
 
 const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 2, units: 'mm' };
@@ -29,9 +30,12 @@ const defaults = () => ({
   words: SAMPLE_WORDS,
   solver: { filler: 'random', maxOmit: 0, timeLimit: 10 },
   zones: [],
-  layers: { zones: true, grid: true, outline: true, answers: true, letters: true },
-  exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true },
+  layers: { zones: true, grid: true, outline: true, answers: true, letters: true, jumble: true },
+  exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true, jumble: true },
   result: null,
+  // Jumble words and, once laid out, the letters picked for them:
+  // result = { seed, assignments: [{ word, cells }], missing, basis }.
+  jumble: { words: '', result: null },
 });
 
 const LIMITS = {
@@ -103,6 +107,18 @@ function normalise(data) {
       inputs: r.inputs,
     };
   }
+  if (typeof src.jumble?.words === 'string') out.jumble.words = src.jumble.words;
+  const j = src.jumble?.result;
+  if (out.result && j && Array.isArray(j.assignments)) {
+    out.jumble.result = {
+      seed: Number(j.seed) || 0,
+      missing: Number(j.missing) || 0,
+      basis: j.basis,
+      assignments: j.assignments
+        .filter((a) => a && typeof a.word === 'string' && Array.isArray(a.cells))
+        .map((a) => ({ word: a.word, cells: a.cells.map((key) => (typeof key === 'string' ? key : null)) })),
+    };
+  }
   return out;
 }
 
@@ -112,12 +128,13 @@ try {
 } catch {}
 
 // Panel visibility, remembered per browser and kept out of layouts.
-const ui = { collapsed: { left: false, right: false }, showStats: true, currentSlot: null };
+const ui = { collapsed: { left: false, right: false }, showStats: true, currentSlot: null, mode: 'search' };
 try {
   const saved = JSON.parse(localStorage.getItem(UI_KEY) || '{}');
   Object.assign(ui.collapsed, saved.collapsed);
   if (typeof saved.showStats === 'boolean') ui.showStats = saved.showStats;
   if (Number.isInteger(saved.currentSlot)) ui.currentSlot = saved.currentSlot;
+  if (saved.mode === 'jumble') ui.mode = 'jumble';
 } catch {}
 function persistUi() {
   try {
@@ -167,7 +184,9 @@ function rebuildModel() {
   const gridSettings = gridFor(cellWidth);
   const grid = buildGrid(state.puzzle, gridSettings);
   const reserved = reservedKeys(grid, view.stroke ? [...state.zones, view.stroke] : state.zones);
-  model = { state, gridSettings, grid, reserved, result: state.result };
+  // Jumble badges belong to the letters they were laid out on.
+  if (state.jumble.result && (!state.result || state.jumble.result.basis !== lettersBasis(state.result.letters))) state.jumble.result = null;
+  model = { state, gridSettings, grid, reserved, result: state.result, jumble: state.jumble.result };
 }
 
 const svg = $('preview');
@@ -246,6 +265,11 @@ function renderInfo() {
         metric(`${DIRECTIONS[name].label} (${DIRECTIONS[name].compass})`, result.placements.filter((p) => p.dir === name).length),
       ).join('');
   }
+  const jumbleWords = parseWords(state.jumble.words);
+  $('jumbleHint').textContent =
+    `${jumbleWords.length} jumble words, ${jumbleWords.reduce((s, w) => s + w.length, 0)} letters. ` +
+    `With the ${words.length} word search words that makes ${words.length + jumbleWords.length} words.`;
+  if (ui.mode === 'jumble') return renderJumbleInfo(jumbleWords);
   $('metrics').innerHTML = html;
 
   const stale = $('stale');
@@ -272,6 +296,82 @@ function renderInfo() {
     chip.textContent = `${word} did not fit`;
     list.append(chip);
   }
+}
+
+// Stats, notice and word chips for Jumble mode.
+function renderJumbleInfo(words) {
+  const { result, jumble } = model;
+  const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
+  let html = metric('Word search words', result ? result.placements.length : 0) + metric('Jumble words', words.length);
+  const list = $('wordlist');
+  list.replaceChildren();
+  if (jumble) {
+    const inWord = new Set(result.placements.flatMap((p) => p.cells));
+    const keys = jumble.assignments.flatMap((a) => a.cells).filter(Boolean);
+    const shared = keys.filter((key) => inWord.has(key)).length;
+    html +=
+      metric('Total words', result.placements.length + jumble.assignments.length) +
+      metric('Badges', keys.length) +
+      metric('On spare letters', keys.length - shared) +
+      metric('On word search letters', shared) +
+      metric('Letters not found', jumble.missing);
+    jumble.assignments.forEach((a, i) => {
+      const lost = [...a.word].filter((_, k) => !a.cells[k]);
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (lost.length ? ' missing' : '');
+      chip.dataset.jumble = i + 1;
+      chip.innerHTML = `<b style="background:${answerColour(i)}">${i + 1}</b>${a.word}` + (lost.length ? ` <small>no spare ${lost.join(', ')}</small>` : '');
+      list.append(chip);
+    });
+  }
+  $('metrics').innerHTML = html;
+
+  const stale = $('stale');
+  const changed = jumble && JSON.stringify(jumble.assignments.map((a) => a.word)) !== JSON.stringify(words);
+  stale.hidden = !!jumble && !changed;
+  if (!result) stale.textContent = 'There are no letters on the puzzle yet. Switch to Word Search and press Generate first.';
+  else if (!jumble) stale.textContent = words.length ? 'No badges yet. Press Layout jumbles to pick letters for the jumble words.' : 'Add the jumble words on the left, then press Layout jumbles.';
+  else stale.textContent = 'The jumble words have changed since the badges were laid out. Press Layout jumbles to update them.';
+  $('layoutJumbles').disabled = !result || !words.length;
+  $('clearJumbles').disabled = !jumble;
+}
+
+// Pick a letter on the puzzle for every letter of every jumble word.
+function layoutJumbles() {
+  rebuildModel();
+  const { grid, reserved, result } = model;
+  const words = parseWords(state.jumble.words);
+  if (!result) return status('Generate the word search first: jumble badges go on its letters.', true);
+  if (!words.length) return status('Add at least one jumble word.', true);
+  const cells = grid.cells.filter((c) => result.letters[c.key] && !reserved.has(c.key));
+  const inWord = new Set(result.placements.flatMap((p) => p.cells));
+  const laid = assignJumbles(cells, result.letters, inWord, words, Math.floor(Math.random() * 1e9));
+  state.jumble.result = { ...laid, basis: lettersBasis(result.letters) };
+  if (!state.layers.jumble) {
+    state.layers.jumble = true;
+    syncInputs();
+  }
+  persist();
+  render(['jumble']);
+  const badges = laid.assignments.reduce((s, a) => s + a.cells.filter(Boolean).length, 0);
+  status(
+    laid.missing
+      ? `Laid out ${words.length} jumble words on ${badges} letters, but ${laid.missing} letters had no free match on the puzzle. Generate the word search again for different spare letters, or change the word.`
+      : `Laid out ${words.length} jumble words on ${badges} letters.`,
+    !!laid.missing,
+  );
+}
+
+// Word Search mode edits the puzzle and its words; Jumble mode only the
+// jumble words and their badges.
+function applyMode() {
+  const jumble = ui.mode === 'jumble';
+  for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('active', b.dataset.mode === ui.mode);
+  $('searchInputs').hidden = jumble;
+  $('jumbleInputs').hidden = !jumble;
+  $('toolTabs').hidden = $('generate').hidden = jumble;
+  $('layoutJumbles').hidden = $('clearJumbles').hidden = !jumble;
+  if (jumble && view.tool !== 'view') document.querySelector('[data-tool="view"]').click();
 }
 
 function render(only) {
@@ -447,6 +547,22 @@ function buildControls() {
   document.addEventListener('change', (e) => e.target.dataset.path && syncInputs());
 
   $('generate').addEventListener('click', () => generate());
+  $('layoutJumbles').addEventListener('click', layoutJumbles);
+  $('clearJumbles').addEventListener('click', () => {
+    state.jumble.result = null;
+    persist();
+    render(['jumble']);
+    status('Cleared the jumble badges.');
+  });
+  for (const button of document.querySelectorAll('[data-mode]')) {
+    button.addEventListener('click', () => {
+      if (running) return status('Wait for the search to finish, or press Stop, before switching.', true);
+      ui.mode = button.dataset.mode;
+      persistUi();
+      applyMode();
+      render();
+    });
+  }
 
   for (const button of document.querySelectorAll('[data-tool]')) {
     button.addEventListener('click', () => {
@@ -464,7 +580,7 @@ function buildControls() {
   $('paintEdges').addEventListener('click', () => {
     state.zones.push({ edges: true });
     persist();
-    render(['zones', 'letters']);
+    render(['zones', 'letters', 'jumble']);
   });
   for (const button of document.querySelectorAll('[data-collapse]')) {
     button.addEventListener('click', () => {
@@ -482,7 +598,7 @@ function buildControls() {
     if (!state.zones.length || !confirm('Remove every reserved zone?')) return;
     state.zones = [];
     persist();
-    render(['zones', 'letters']);
+    render(['zones', 'letters', 'jumble']);
   });
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
@@ -502,21 +618,29 @@ function buildControls() {
     renderReference();
   });
 
-  $('wordlist').addEventListener('pointerover', (e) => highlightAnswer(e.target.closest('.chip')?.dataset.word));
-  $('wordlist').addEventListener('pointerleave', () => highlightAnswer(null));
+  $('wordlist').addEventListener('pointerover', (e) => {
+    const chip = e.target.closest('.chip');
+    highlightAnswer(chip?.dataset.word);
+    highlightJumble(chip?.dataset.jumble);
+  });
+  $('wordlist').addEventListener('pointerleave', () => {
+    highlightAnswer(null);
+    highlightJumble(null);
+  });
 }
 
 const TOOL_TEXT = {
   view: ['View', 'Pick Exclude zones above the preview to mark the areas kept for feature art.'],
+  jumble: ['Jumble', 'Badges mark the letters that make up each jumble word. Point at a word under the preview to pick out its badges.'],
   zones: ['Exclude zones', 'Drag on the preview to exclude cells from the word search. Start the drag on an excluded cell to bring cells back instead.'],
 };
 
 // The right-hand panel shows the options for the selected tool.
 function renderToolPanel() {
-  const [title, intro] = TOOL_TEXT[view.tool];
+  const [title, intro] = TOOL_TEXT[ui.mode === 'jumble' ? 'jumble' : view.tool];
   $('toolTitle').textContent = title;
   $('toolIntro').textContent = intro;
-  $('zoneTools').hidden = view.tool === 'view';
+  $('zoneTools').hidden = view.tool === 'view' || ui.mode === 'jumble';
   if (!model) return;
   const edgeCells = model.grid.cells.filter((c) => c.inside < 1 - 1e-6);
   const open = edgeCells.filter((c) => !model.reserved.has(c.key)).length;
@@ -539,6 +663,12 @@ function applyPanels() {
   }
 }
 
+// Fade every badge except those of jumble word `number`.
+function highlightJumble(number) {
+  layerNodes.jumble.classList.toggle('picking', !!number);
+  for (const g of layerNodes.jumble.children) g.classList.toggle('hot', g.id === `jumble-${number}`);
+}
+
 function highlightAnswer(word) {
   for (const line of layerNodes.answers.children) line.classList.toggle('hot', line.dataset.word === word);
 }
@@ -549,7 +679,7 @@ function undoZone() {
   if (!state.zones.length) return;
   state.zones.pop();
   persist();
-  render(['zones', 'letters']);
+  render(['zones', 'letters', 'jumble']);
 }
 
 function pointerMm(e) {
@@ -575,7 +705,7 @@ function setupPainting() {
     const start = pointerMm(e);
     const erase = model.reserved.has(cellKey(...pointToCell(model.grid, start[0], start[1])));
     view.stroke = { erase, r: view.brush, pts: [start] };
-    render(['zones', 'letters']);
+    render(['zones', 'letters', 'jumble']);
   });
   svg.addEventListener('pointermove', (e) => {
     moveCursor(e);
@@ -585,14 +715,14 @@ function setupPainting() {
     // Skip points that barely moved to keep strokes compact.
     if (Math.hypot(p[0] - last[0], p[1] - last[1]) < Math.max(1, view.brush / 4)) return;
     view.stroke.pts.push(p);
-    render(['zones', 'letters']);
+    render(['zones', 'letters', 'jumble']);
   });
   const finish = () => {
     if (!view.stroke) return;
     state.zones.push(view.stroke);
     view.stroke = null;
     persist();
-    render(['zones', 'letters']);
+    render(['zones', 'letters', 'jumble']);
   };
   svg.addEventListener('pointerup', finish);
   svg.addEventListener('pointercancel', finish);
@@ -608,12 +738,12 @@ const snapshot = () => ({
   saved: new Date().toISOString(),
   name: state.name,
   settings: pickSettings(state),
-  ...JSON.parse(JSON.stringify({ words: state.words, zones: state.zones, result: state.result })),
+  ...JSON.parse(JSON.stringify({ words: state.words, zones: state.zones, result: state.result, jumble: state.jumble })),
 });
 
 // Replace the settings and keep this puzzle's name, words and zones.
 function applySettings(settings) {
-  loadState({ name: state.name, words: state.words, zones: state.zones, result: state.result, settings });
+  loadState({ name: state.name, words: state.words, zones: state.zones, result: state.result, jumble: state.jumble, settings });
 }
 const fileSlug = () => (state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout') + '-wordsearch';
 
@@ -793,6 +923,7 @@ $('version').textContent = `v${VERSION}`;
 setupPreview();
 buildControls();
 applyPanels();
+applyMode();
 setupPainting();
 setupFiles();
 syncInputs();

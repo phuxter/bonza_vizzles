@@ -15,6 +15,8 @@ header{min-height:72px;display:flex;align-items:center;gap:28px;padding:10px 36p
 .brand small{font-size:11px;color:#6f7f70;font-weight:400}
 .context,.eyebrow{font-size:10px;letter-spacing:1.6px;font-weight:700;color:#6f7f70}
 .context{margin-left:auto}
+.side-body[hidden]{display:none}
+#generate[hidden],#layoutJumbles[hidden],#clearJumbles[hidden],#toolTabs[hidden]{display:none}
 input[type=text],input[type=number],select,textarea{background:#fffef8;border:1px solid #d8ddd2;border-radius:6px;padding:5px 7px;color:#294039;font-size:12px}
 main{--left:340px;--right:260px;display:grid;grid-template-columns:var(--left) minmax(0,1fr) var(--right);max-width:1900px;margin:auto}
 main.left-collapsed{--left:44px}
@@ -48,7 +50,7 @@ h2{font:400 21px Georgia,serif;margin:14px 0 6px}
 input[type=range]{flex:1;min-width:0;accent-color:#3a6552;cursor:pointer}
 output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 .hint{font-size:11px;line-height:1.45;color:#7c877b;margin:8px 0 0}
-#words{width:100%;height:210px;font:12px/1.5 ui-monospace,Menlo,monospace;resize:vertical;text-transform:uppercase}
+#words,#jumbleWords{width:100%;height:210px;font:12px/1.5 ui-monospace,Menlo,monospace;resize:vertical;text-transform:uppercase}
 .layers label,.export-layers label{font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .layers input,.export-layers input{accent-color:#3a6552}
 .workspace{padding:22px 30px 30px;min-width:0}
@@ -66,6 +68,8 @@ output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 .stage svg.painting{cursor:crosshair}
 .stage svg text{pointer-events:none}
 #layer-answers line.hot{stroke-opacity:.85}
+#layer-jumble.picking g:not(.hot){opacity:.2}
+.chip b{min-width:16px;height:16px;border-radius:8px;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px}
 .notice{font-size:12px;color:#7a641e;background:#f8efd2;border:1px solid #e6d7a2;border-radius:8px;padding:8px 12px;margin:12px 0 0}
 .metrics{display:flex;flex-wrap:wrap;border-bottom:1px solid #d8ddd2;padding:18px 0;gap:14px 44px}
 .metrics div{display:grid;gap:6px}

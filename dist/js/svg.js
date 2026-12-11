@@ -8,6 +8,7 @@ export const LAYERS = [
   { id: 'outline', label: 'Puzzle outline' },
   { id: 'answers', label: 'Answer highlights' },
   { id: 'letters', label: 'Letters' },
+  { id: 'jumble', label: 'Jumble badges' },
 ];
 
 const n = (x) => Number(x.toFixed(3));
@@ -24,7 +25,7 @@ export function answerColour(i) {
   return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
 
-// model: { state, gridSettings, grid, reserved (Set of keys), result }
+// model: { state, gridSettings, grid, reserved (Set of keys), result, jumble }
 export const layerMarkup = {
   zones({ grid, reserved }) {
     return grid.cells
@@ -63,6 +64,26 @@ export const layerMarkup = {
       `<g id="letters-filler">${live.filter((c) => !inWord.has(c.key)).map(text).join('')}</g>`
     );
   },
+  // A numbered badge at the bottom left of each letter that carries a jumble
+  // token: 1 for the first jumble word, 2 for the second, and so on.
+  jumble({ state, grid, reserved, jumble }) {
+    if (!jumble) return '';
+    const size = state.text.fontSize;
+    const r = size * 0.36;
+    return jumble.assignments
+      .map(({ word, cells }, i) => {
+        const badges = cells
+          .map((key) => grid.index.get(key))
+          .filter((c) => c && !reserved.has(c.key))
+          .map((c) => {
+            const x = n(c.x - size * 0.55), y = n(c.y + size * 0.4);
+            return `<circle cx="${x}" cy="${y}" r="${n(r)}" fill="${answerColour(i)}" stroke="#ffffff" stroke-width="${n(size * 0.04)}"/><text x="${x}" y="${n(y + r * 0.45)}">${i + 1}</text>`;
+          })
+          .join('');
+        return `<g id="jumble-${i + 1}" data-word="${esc(word)}">${badges}</g>`;
+      })
+      .join('');
+  },
 };
 
 // Presentation attributes for each layer's group.
@@ -79,6 +100,8 @@ export function layerAttrs(id, { state, grid }) {
       return `fill="none" stroke-linecap="round" stroke-opacity="0.4" stroke-width="${n(Math.min(grid.W, grid.H) * 0.62)}"`;
     case 'letters':
       return `fill="#111111" text-anchor="middle" font-family="${esc(state.text.fontFamily)}" font-size="${n(state.text.fontSize)}" font-weight="${state.text.bold ? 'bold' : 'normal'}"`;
+    case 'jumble':
+      return `fill="#ffffff" text-anchor="middle" font-family="${esc(state.text.fontFamily)}" font-size="${n(state.text.fontSize * 0.46)}" font-weight="bold"`;
   }
   return '';
 }

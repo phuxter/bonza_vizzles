@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildGrid, gridLines, reservedKeys, DIRECTIONS, cellKey } from '../dist/js/grid.js';
 import { parseWords, solve } from '../dist/js/solver.js';
 import { buildSvg, LAYERS } from '../dist/js/svg.js';
+import { assignJumbles, lettersBasis } from '../dist/js/jumble.js';
 import { createGenerator } from '../dist/js/generator.js';
 import { writeFileSync } from 'node:fs';
 
@@ -90,6 +91,23 @@ for (const { id } of LAYERS) assert.ok(svg.includes(`<g id="${id}" `), `layer ${
 assert.ok(svg.includes('width="490mm"') && svg.includes('Check &amp; &lt;test&gt;'), 'mm size and escaped title');
 assert.ok(!buildSvg({ state, gridSettings, grid, reserved, result }, { ...allLayers, answers: false }).includes('id="answers"'), 'unticked layer left out');
 if (process.argv[2]) writeFileSync(process.argv[2], svg);
+
+// Jumble: every letter gets its own cell holding that letter, spare cells first.
+const live = grid.cells.filter((c) => result.letters[c.key] && !reserved.has(c.key));
+const inWord = new Set(result.placements.flatMap((p) => p.cells));
+const spareLetters = live.filter((c) => !inWord.has(c.key)).map((c) => result.letters[c.key]);
+const jumbleWords = [spareLetters.slice(0, 5).join(''), 'REEF', 'QZXJ'];
+const jumble = assignJumbles(live, result.letters, inWord, jumbleWords, 9);
+const badgeKeys = jumble.assignments.flatMap((a) => a.cells).filter(Boolean);
+assert.equal(new Set(badgeKeys).size, badgeKeys.length, 'no letter carries two jumble badges');
+jumble.assignments.forEach((a) => a.cells.forEach((key, k) => key && assert.equal(result.letters[key], a.word[k], 'badge sits on a matching letter')));
+assert.ok(jumble.assignments[0].cells.every((key) => key && !inWord.has(key)), 'spare letters are used before word letters');
+assert.equal(jumble.missing, jumble.assignments.flatMap((a) => a.cells).filter((key) => !key).length, 'missing letters are counted');
+assert.deepEqual(assignJumbles(live, result.letters, inWord, jumbleWords, 9), jumble, 'same seed gives the same badges');
+assert.equal(lettersBasis(result.letters), lettersBasis({ ...result.letters }), 'basis is stable');
+const jumbleSvg = buildSvg({ state, gridSettings, grid, reserved, result, jumble }, allLayers);
+assert.equal((jumbleSvg.match(/<circle /g) || []).length, badgeKeys.length, 'one badge per assigned letter');
+assert.ok(jumbleSvg.includes('<g id="jumble-2" data-word="REEF">'), 'badges are grouped per jumble word');
 
 // Generator: runs `limit` steps of the search (or to its natural end) and returns the fittest layout.
 function generate(job, limit = Infinity) {
