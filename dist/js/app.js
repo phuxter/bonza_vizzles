@@ -14,6 +14,8 @@ const CURRENT_KEY = 'bv-wordsearch-current';
 const SLOTS_KEY = 'bv-wordsearch-slots';
 const UI_KEY = 'bv-wordsearch-ui';
 const SLOT_COUNT = 9;
+// Most characters one Google Sheets cell accepts.
+const SHEET_CELL_LIMIT = 50000;
 
 const SAMPLE_WORDS = [
   'Coconut', 'Reef', 'Shell', 'Jungle', 'Banana', 'Treasure',
@@ -910,7 +912,14 @@ function setupEmbedded() {
 function setupFiles() {
   // Export JSON shows the layout text in a dialog, ready to copy.
   $('saveJson').addEventListener('click', () => {
-    $('jsonText').value = JSON.stringify(snapshot(), null, 2);
+    // Compact, so the text fits in one spreadsheet cell.
+    const text = JSON.stringify(snapshot());
+    $('jsonText').value = text;
+    const tooLong = text.length > SHEET_CELL_LIMIT;
+    $('jsonSize').textContent =
+      `${text.length.toLocaleString()} characters, no spare white space. ` +
+      (tooLong ? `That is over the ${SHEET_CELL_LIMIT.toLocaleString()} a Google Sheets cell can hold.` : `A Google Sheets cell holds up to ${SHEET_CELL_LIMIT.toLocaleString()}.`);
+    $('jsonSize').classList.toggle('error', tooLong);
     $('copyJson').textContent = 'Copy';
     $('jsonDialog').showModal();
     $('jsonText').scrollTop = 0;
