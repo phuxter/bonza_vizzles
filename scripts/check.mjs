@@ -125,7 +125,7 @@ assert.ok(jumbleSvg.includes('<g id="jumble-2" data-word="REEF">'), 'badges are 
 const layout = {
   name: 'Packed', words: words.join('\n'),
   settings: {
-    puzzle, grid: { ...gridSettings, fixedWidth: false }, text: { fontSize: 8, bold: true, fontFamily: 'Arial' },
+    puzzle, grid: gridSettings, text: { fontSize: 8, bold: true, fontFamily: 'Arial' },
     solver: { filler: 'random', maxOmit: 2, timeLimit: 10, directions: { UP: true, DOWN: true, LEFT: false, RIGHT: true, NORTH: true, SOUTH: false } },
     layers: { ...allLayers, grid: false }, exportLayers: allLayers,
   },
@@ -153,27 +153,19 @@ function generate(job, limit = Infinity) {
 }
 const baseJob = {
   puzzle, zones, words,
-  grid: { ...gridSettings, cellWidth: 32, fixedWidth: true },
-  solver: { seed: 5, crossing: 100, maxOmit: 0, prefer: 'words' },
+  grid: { ...gridSettings, cellWidth: 32 },
+  solver: { seed: 5, crossing: 100, maxOmit: 0 },
 };
 const perfect = generate(baseJob);
-assert.ok(perfect.valid && !perfect.unplaced.length && perfect.cellWidth === 32, 'fixed width stops at a perfect layout');
-const single = { seed: perfect.seed, cellWidth: 32, effort: perfect.effort };
+assert.ok(perfect.valid && !perfect.unplaced.length && perfect.cellWidth === 32, 'the search stops at a perfect layout on the given grid');
+const single = { seed: perfect.seed, effort: perfect.effort };
 assert.deepEqual(generate({ ...baseJob, single }).letters, perfect.letters, 'a single run repeats the layout for its seed');
 
 const cramped = { ...baseJob, grid: { ...baseJob.grid, cellWidth: 70 } };
 const strict = generate(cramped, 300);
-assert.ok(!strict.valid && strict.unplaced.length > 0, 'too few cells: best layout is reported as not valid');
+assert.ok(!strict.valid && strict.unplaced.length > 0 && strict.cellWidth === 70, 'too few cells: best layout is reported as not valid, at the same cell width');
 const lenient = generate({ ...cramped, solver: { ...cramped.solver, maxOmit: strict.unplaced.length } }, 300);
 assert.ok(lenient.valid, 'the omit allowance makes that layout valid');
-
-const growing = { ...baseJob, grid: { ...baseJob.grid, cellWidth: 24, fixedWidth: false } };
-const byWords = generate(growing, 4000);
-assert.ok(byWords.valid && !byWords.unplaced.length && byWords.cellWidth > 24, 'variable width grows the cells while every word fits');
-const byCells = generate({ ...growing, solver: { ...growing.solver, maxOmit: 5, prefer: 'cells' } }, 4000);
-assert.ok(byCells.valid && byCells.unplaced.length <= 5, 'preferring cells stays within the omit allowance');
-assert.ok(byCells.cellWidth >= byWords.cellWidth, 'allowing omissions never gives narrower cells');
-console.log(`generator: all words at ${byWords.cellWidth} mm; ${byCells.placements.length} of ${words.length} at ${byCells.cellWidth} mm when 5 may be omitted`);
 
 const dirs = {};
 for (const p of result.placements) dirs[p.dir] = (dirs[p.dir] || 0) + 1;

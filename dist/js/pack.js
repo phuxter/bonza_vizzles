@@ -3,7 +3,7 @@
 //
 //   { f: 'bvws3', n: name,
 //     p: [width, height],
-//     g: [cellWidth, angle, offsetX, offsetY, margin, bleed, fixedWidth],
+//     g: [cellWidth, angle, offsetX, offsetY, margin, bleed],
 //     t: [fontSize, bold, fontFamily],
 //     s: [fillerFromWords, maxOmit, timeLimit, directionBits],
 //     l: layerBits, x: exportLayerBits,
@@ -131,7 +131,7 @@ export function pack(layout, stale = false) {
     f: PACKED,
     n: layout.name,
     p: [puzzle.width, puzzle.height],
-    g: [grid.cellWidth, grid.angle, grid.offsetX, grid.offsetY, grid.margin, grid.edgeMode === 'bleed' ? 1 : 0, grid.fixedWidth ? 1 : 0],
+    g: [grid.cellWidth, grid.angle, grid.offsetX, grid.offsetY, grid.margin, grid.edgeMode === 'bleed' ? 1 : 0],
     t: [text.fontSize, text.bold ? 1 : 0, text.fontFamily],
     s: [solver.filler === 'wordletters' ? 1 : 0, solver.maxOmit, solver.timeLimit, toBits(DIRECTION_NAMES, solver.directions)],
     l: toBits(LAYER_IDS, layers),
@@ -160,7 +160,7 @@ export function unpack(data) {
     name: data.n,
     settings: {
       puzzle: { width: data.p[0], height: data.p[1] },
-      grid: { cellWidth: data.g[0], angle: data.g[1], offsetX: data.g[2], offsetY: data.g[3], margin: data.g[4], edgeMode: data.g[5] ? 'bleed' : 'most', fixedWidth: !!data.g[6] },
+      grid: { cellWidth: data.g[0], angle: data.g[1], offsetX: data.g[2], offsetY: data.g[3], margin: data.g[4], edgeMode: data.g[5] ? 'bleed' : 'most' },
       text: { fontSize: data.t[0], bold: !!data.t[1], fontFamily: data.t[2] },
       solver: { filler: data.s[0] ? 'wordletters' : 'random', maxOmit: data.s[1], timeLimit: data.s[2], directions: fromBits(DIRECTION_NAMES, data.s[3]) },
       layers: fromBits(LAYER_IDS, data.l),

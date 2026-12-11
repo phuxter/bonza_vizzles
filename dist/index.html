@@ -45,8 +45,7 @@
     <section class="group">
       <h3>Isometric grid</h3>
       <div class="fields">
-        <label><span id="cellWidthLabel">Cell width</span> <span class="unit"><input type="number" data-path="grid.cellWidth" min="4" max="200" step="0.5"> mm</span></label>
-        <label>Fixed width <input type="checkbox" data-path="grid.fixedWidth"></label>
+        <label>Cell width <span class="unit"><input type="number" data-path="grid.cellWidth" min="4" max="200" step="0.5"> mm</span></label>
         <label>Iso angle <span class="unit"><input type="number" data-path="grid.angle" min="10" max="45" step="0.5"> °</span></label>
         <label>Shift grid X <span class="unit"><input type="number" data-path="grid.offsetX" min="-200" max="200" step="0.5"> mm</span></label>
         <label>Shift grid Y <span class="unit"><input type="number" data-path="grid.offsetY" min="-200" max="200" step="0.5"> mm</span></label>
@@ -92,7 +91,7 @@
         </label>
         <label>Search time <span class="unit"><input type="number" data-path="solver.timeLimit" min="1" max="600" step="1"> s</span></label>
       </div>
-      <p class="hint">Words run in the ticked directions and share letters wherever they can. Up and Down are straight lines through the tiles above and below, where letters sit a tile height apart. Generate tries many layouts for up to the search time and keeps the one with the most words, then the widest cells; it stops early when every word fits at a fixed cell width.</p>
+      <p class="hint">Words run in the ticked directions and share letters wherever they can. Up and Down are straight lines through the tiles above and below, where letters sit a tile height apart. Generate tries many layouts for up to the search time and keeps the one with the most words; it stops early when every word fits.</p>
     </section>
 
     <section class="group">

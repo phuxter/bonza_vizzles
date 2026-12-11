@@ -28,7 +28,7 @@ const SAMPLE_WORDS = [
 const defaults = () => ({
   name: 'Island',
   puzzle: { width: 490, height: 360 },
-  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most', fixedWidth: true },
+  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most' },
   text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
   words: SAMPLE_WORDS,
   solver: { directions: Object.fromEntries(DIRECTION_NAMES.map((name) => [name, true])), filler: 'random', maxOmit: 0, timeLimit: 10 },
@@ -72,7 +72,6 @@ function normalise(data) {
     setPath(out, path, Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : getPath(base, path));
   }
   out.solver.maxOmit = Math.floor(out.solver.maxOmit);
-  if (typeof src.grid?.fixedWidth === 'boolean') out.grid.fixedWidth = src.grid.fixedWidth;
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.slice(0, 60);
   if (typeof src.words === 'string') out.words = src.words;
   if (src.grid?.edgeMode === 'bleed') out.grid.edgeMode = 'bleed';
@@ -129,6 +128,8 @@ function normalise(data) {
         .map((a) => ({ word: a.word, cells: a.cells.map((key) => (typeof key === 'string' ? key : null)) })),
     };
   }
+  // A layout's letters fix its cell width.
+  if (out.result) out.grid.cellWidth = out.result.cellWidth;
   return out;
 }
 
@@ -157,16 +158,15 @@ const view = { tool: 'view', stroke: null, refUrl: null, refOpacity: 0.45 };
 let model = null;
 
 const round2 = (x) => Math.round(x * 100) / 100;
-// Grid settings as drawn: with a variable width, a layout brings its own cell width.
+// Grid settings at a given cell width.
 function gridFor(cellWidth) {
-  const { fixedWidth, ...grid } = state.grid;
-  return { ...grid, cellWidth };
+  return { ...state.grid, cellWidth };
 }
 const geometrySignature = (cellWidth) => JSON.stringify([state.puzzle, gridFor(cellWidth)]);
 const inputSignature = (reserved) =>
   JSON.stringify([
-    parseWords(state.words), state.solver.directions, state.solver.filler, state.solver.maxOmit, state.grid.fixedWidth, [...reserved].sort(),
-  ]);
+    parseWords(state.words), state.solver.directions, state.solver.filler, state.solver.maxOmit, true, [...reserved].sort(),
+  ]); // The constant holds a slot that stored layouts' signatures include.
 
 function status(message, isError = false) {
   $('status').textContent = message;
@@ -184,13 +184,8 @@ function persist() {
 // ---------- model and rendering ----------
 
 function rebuildModel() {
-  // A variable-width layout is drawn at the width the search chose for it.
-  const chosen = state.result?.cellWidth;
-  let cellWidth = !state.grid.fixedWidth && chosen >= state.grid.cellWidth ? chosen : state.grid.cellWidth;
-  if (state.result && state.result.geometry !== geometrySignature(cellWidth)) {
-    state.result = null;
-    cellWidth = state.grid.cellWidth;
-  }
+  const cellWidth = state.grid.cellWidth;
+  if (state.result && state.result.geometry !== geometrySignature(cellWidth)) state.result = null;
   const gridSettings = gridFor(cellWidth);
   const grid = buildGrid(state.puzzle, gridSettings);
   const reserved = reservedKeys(grid, view.stroke ? [...state.zones, view.stroke] : state.zones);
@@ -249,12 +244,10 @@ function renderInfo() {
   const letterTotal = words.reduce((s, w) => s + w.length, 0);
   $('context').textContent = `${state.name.toUpperCase()} · ${round2(state.puzzle.width)} × ${round2(state.puzzle.height)} MM · ${grid.cells.length} CELLS`;
   $('gridHint').textContent =
-    `Each cell is ${round2(grid.W)} × ${round2(grid.H)} mm. ${grid.cells.length} cells fit the puzzle.` +
-    (state.grid.fixedWidth ? '' : ' With Fixed width off, Generate looks for the widest cells that still fit the words, starting from the minimum.');
+    `Each cell is ${round2(grid.W)} × ${round2(grid.H)} mm. ${grid.cells.length} cells fit the puzzle.`;
   const longest = words.reduce((m, w) => Math.max(m, w.length), 0);
   $('wordsHint').textContent =
     `${words.length} words, ${letterTotal} letters, longest ${longest}. One word per line; spaces and punctuation are removed.`;
-  $('cellWidthLabel').textContent = state.grid.fixedWidth ? 'Cell width' : 'Minimum cell width';
   $('omitHint').textContent = state.solver.maxOmit
     ? `A layout counts when it places at least ${Math.max(0, words.length - state.solver.maxOmit)} of the ${words.length} words.`
     : 'A layout only counts when it places every word.';
@@ -415,7 +408,7 @@ function setRunning(run) {
 
 function progressText(p, timeLimit, single) {
   const clock = single ? '' : ` (${Math.floor(p.elapsed)} of ${timeLimit} s)`;
-  const best = p.bestWidth === null ? `${p.placed} of ${p.words} words placed so far` : `best so far ${p.bestPlaced} of ${p.words} words at ${round2(p.bestWidth)} mm cells`;
+  const best = p.bestPlaced === null ? `${p.placed} of ${p.words} words placed so far` : `best so far ${p.bestPlaced} of ${p.words} words`;
   return `Searching${clock}: ${best}. ${p.tried} layouts tried. Press Stop to keep the best one.`;
 }
 
@@ -491,13 +484,12 @@ async function generate() {
 
   const placed = result.placements.length;
   const missed = result.unplaced.length;
-  const where = state.grid.fixedWidth ? '' : ` at ${round2(result.cellWidth)} mm cells`;
   const tried = result.tried > 1 ? ` Best of ${result.tried} layouts` : ' One layout';
   const ending = { finished: '.', time: ', when the time ran out.', stopped: ', when you stopped the search.' }[reason];
   let summary;
-  if (!missed) summary = `Placed all ${words.length} words${where}.`;
-  else if (result.valid) summary = `Placed ${placed} of ${words.length} words${where}, within the ${state.solver.maxOmit} you allow to omit.`;
-  else summary = `Only ${placed} of ${words.length} words fit${where}, and you allow ${state.solver.maxOmit} to be omitted. Showing the best layout found: try a longer search, smaller cells or fewer reserved cells.`;
+  if (!missed) summary = `Placed all ${words.length} words.`;
+  else if (result.valid) summary = `Placed ${placed} of ${words.length} words, within the ${state.solver.maxOmit} you allow to omit.`;
+  else summary = `Only ${placed} of ${words.length} words fit, and you allow ${state.solver.maxOmit} to be omitted. Showing the best layout found: try a longer search, smaller cells or fewer reserved cells.`;
   status(`${summary}${tried} tried${ending}`, !result.valid);
 }
 
