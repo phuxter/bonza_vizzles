@@ -28,8 +28,8 @@ There is no build step and no dependencies. `dist/` is the source, written as pl
 
 ## Rules of the domain
 
-- All sizes are millimetres. The default puzzle is 490 × 360 mm, matching the knife (die-cut) file.
-- Words read in up to six directions on three axes: the iso diagonals UP = NW (shown as Up-left), DOWN = SE (Down-right), LEFT = SW (Down-left), RIGHT = NE (Up-right), and the vertical NORTH (Up) and SOUTH (Down), which step to the tile directly above or below, a cell height apart. `solver.directions` holds a checkbox per direction; all are on by default. The keys are stored in saved results and in the SVG's `data-direction`, so keep them.
+- All sizes are millimetres. The default puzzle is 490 × 360 mm, matching the knife (die-cut) file, with 28 mm cells and 18 mm bold letters.
+- Words read in up to six directions on three axes: the iso diagonals UP = NW (shown as Up-left), DOWN = SE (Down-right), LEFT = SW (Down-left), RIGHT = NE (Up-right), and the vertical NORTH (Up) and SOUTH (Down), which step to the tile directly above or below, a cell height apart. `solver.directions` holds a checkbox per direction; the four diagonals are on by default and the two vertical ones off. The keys are stored in saved results and in the SVG's `data-direction`, so keep them.
 - The app always searches at crossing 100%: words share letters wherever they can, to fit more words and wider cells.
 - Words may share letters where they cross but do not have to. Two words never overlap or run on along the same line.
 - Letters are upright, centred in their cell, and exported as live `<text>`.

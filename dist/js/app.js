@@ -28,10 +28,10 @@ const SAMPLE_WORDS = [
 const defaults = () => ({
   name: 'Island',
   puzzle: { width: 490, height: 360 },
-  grid: { cellWidth: 32, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most' },
-  text: { fontSize: 10, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
+  grid: { cellWidth: 28, angle: 30, offsetX: 0, offsetY: 0, margin: 0, edgeMode: 'most' },
+  text: { fontSize: 18, fontFamily: 'Arial, Helvetica, sans-serif', bold: true },
   words: SAMPLE_WORDS,
-  solver: { directions: Object.fromEntries(DIRECTION_NAMES.map((name) => [name, true])), filler: 'random', maxOmit: 0, timeLimit: 10 },
+  solver: { directions: Object.fromEntries(DIRECTION_NAMES.map((name) => [name, name !== 'NORTH' && name !== 'SOUTH'])), filler: 'random', maxOmit: 0, timeLimit: 10 },
   zones: [],
   layers: { zones: true, grid: true, outline: true, answers: true, letters: true, jumble: true },
   exportLayers: { zones: true, grid: true, outline: true, answers: true, letters: true, jumble: true },
