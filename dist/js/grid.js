@@ -6,11 +6,15 @@
 //   y = originY + (u + v) * H / 2
 // where W and H are the diamond's full width and height.
 
+// Reading directions come in opposite pairs, one pair per axis: the two iso
+// diagonals and the vertical line through a cell's top and bottom neighbours.
 export const DIRECTIONS = {
-  UP: { du: -1, dv: 0, axis: 1, label: 'Up', compass: 'NW' },
-  DOWN: { du: 1, dv: 0, axis: 1, label: 'Down', compass: 'SE' },
-  LEFT: { du: 0, dv: 1, axis: 2, label: 'Left', compass: 'SW' },
-  RIGHT: { du: 0, dv: -1, axis: 2, label: 'Right', compass: 'NE' },
+  UP: { du: -1, dv: 0, axis: 1, label: 'Up-left', compass: 'NW' },
+  DOWN: { du: 1, dv: 0, axis: 1, label: 'Down-right', compass: 'SE' },
+  LEFT: { du: 0, dv: 1, axis: 2, label: 'Down-left', compass: 'SW' },
+  RIGHT: { du: 0, dv: -1, axis: 2, label: 'Up-right', compass: 'NE' },
+  NORTH: { du: -1, dv: -1, axis: 3, label: 'Up', compass: 'N' },
+  SOUTH: { du: 1, dv: 1, axis: 3, label: 'Down', compass: 'S' },
 };
 export const DIRECTION_NAMES = Object.keys(DIRECTIONS);
 
@@ -166,17 +170,20 @@ function strokeCovers(stroke, x, y) {
 }
 
 // Keys of cells reserved for feature art. Zones apply in order and the latest
-// one covering a cell decides it. A zone is either a brush stroke in mm
-// ({ erase, r, pts }), which covers cells whose centre it reaches, or
-// { edges: true }, which covers every cell cut by the puzzle edge.
+// one covering a cell decides it. A zone is one of:
+//   { erase, tiles: [[x, y], …] }  the cells that contain those points (mm)
+//   { erase, r, pts }              a round brush stroke in mm, covering cells
+//                                  whose centre it reaches
+//   { edges: true }                every cell cut by the puzzle edge
 export function reservedKeys(gridModel, zones) {
   const reserved = new Set();
   if (!zones.length) return reserved;
+  const tileKeys = zones.map((zone) => zone.tiles && new Set(zone.tiles.map(([x, y]) => cellKey(...pointToCell(gridModel, x, y)))));
   for (const cell of gridModel.cells) {
     const isEdge = cell.inside < 1 - 1e-6;
     for (let i = zones.length - 1; i >= 0; i--) {
       const zone = zones[i];
-      if (zone.edges ? isEdge : strokeCovers(zone, cell.x, cell.y)) {
+      if (zone.edges ? isEdge : zone.tiles ? tileKeys[i].has(cell.key) : strokeCovers(zone, cell.x, cell.y)) {
         if (!zone.erase) reserved.add(cell.key);
         break;
       }
