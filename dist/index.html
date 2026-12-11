@@ -134,7 +134,7 @@
           <h2>JSON layout file</h2>
           <p class="hint">Everything needed to reopen this layout on another computer: its settings section, words, zones, the generated letters and the jumble words with their badges.</p>
           <div class="actions">
-            <button id="saveJson">Export JSON ↓</button>
+            <button id="saveJson">Export JSON</button>
             <button id="loadJson">Load JSON ↑</button>
             <input type="file" id="jsonFile" accept=".json,application/json" hidden>
           </div>
@@ -189,6 +189,16 @@
     </div>
   </aside>
 </main>
+<dialog id="jsonDialog" aria-labelledby="jsonTitle">
+  <h2 id="jsonTitle">Layout JSON</h2>
+  <textarea id="jsonText" readonly spellcheck="false" aria-label="Layout JSON"></textarea>
+  <div class="actions">
+    <button id="copyJson" class="primary">Copy</button>
+    <button id="downloadJson">Download file ↓</button>
+    <span class="spacer"></span>
+    <button id="closeJson">Close</button>
+  </div>
+</dialog>
 <footer>Changes save automatically in this browser. Sizes are in millimetres.</footer>
 <script type="module" src="js/app.js"></script>
 </body>

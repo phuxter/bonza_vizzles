@@ -80,6 +80,11 @@ output{min-width:44px;text-align:right;font-size:11px;color:#6e7e72}
 .chip small{color:#7c877b}
 .chip.missing{border-color:#d9a09a;background:#fbeceb;color:#8a2f27}
 .chip.warn{border-color:#e6d7a2;background:#f8efd2}
+dialog{border:1px solid #cdd5c7;border-radius:14px;padding:22px;width:min(760px,92vw);background:#fafaf5;color:inherit}
+dialog::backdrop{background:#1d2b2680}
+dialog h2{margin:0 0 12px}
+#jsonText{width:100%;height:min(60vh,520px);font:11px/1.5 ui-monospace,Menlo,monospace;resize:vertical;white-space:pre}
+dialog .actions{display:flex;gap:8px;align-items:center;margin-top:12px}
 .panel{border-top:1px solid #d8ddd2;margin-top:8px;padding-top:22px}
 .panel-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px 40px}
 .slots{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}

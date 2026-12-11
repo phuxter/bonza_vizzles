@@ -900,10 +900,29 @@ function setupEmbedded() {
 }
 
 function setupFiles() {
+  // Export JSON shows the layout text in a dialog, ready to copy.
   $('saveJson').addEventListener('click', () => {
-    download(`${fileSlug()}.json`, JSON.stringify(snapshot(), null, 2), 'application/json');
-    status('Exported the layout as JSON.');
+    $('jsonText').value = JSON.stringify(snapshot(), null, 2);
+    $('copyJson').textContent = 'Copy';
+    $('jsonDialog').showModal();
+    $('jsonText').scrollTop = 0;
   });
+  $('copyJson').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('jsonText').value);
+    } catch {
+      // Without clipboard permission, fall back to copying the selection.
+      $('jsonText').select();
+      document.execCommand('copy');
+    }
+    $('copyJson').textContent = 'Copied ✓';
+    status('Copied the layout JSON to the clipboard.');
+  });
+  $('downloadJson').addEventListener('click', () => {
+    download(`${fileSlug()}.json`, $('jsonText').value, 'application/json');
+    status('Downloaded the layout as a JSON file.');
+  });
+  $('closeJson').addEventListener('click', () => $('jsonDialog').close());
   $('loadJson').addEventListener('click', () => $('jsonFile').click());
   $('restoreDefaults').addEventListener('click', () => {
     if (!confirm('Restore every setting to its default? The layout name, words and zones are kept.')) return;
