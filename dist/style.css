@@ -87,6 +87,7 @@ dialog h2{margin:0 0 12px}
 #jsonText{width:100%;height:min(60vh,520px);font:11px/1.5 ui-monospace,Menlo,monospace;resize:vertical;word-break:break-all}
 #jsonSize{font-size:12px;color:#748276;margin:0 0 10px}
 #jsonSize.error{color:#8a2f27;font-weight:600}
+dialog button[hidden]{display:none}
 dialog .actions{display:flex;gap:8px;align-items:center;margin-top:12px}
 .panel{border-top:1px solid #d8ddd2;margin-top:8px;padding-top:22px}
 .panel-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px 40px}

@@ -5,6 +5,7 @@ import { createGenerator } from './generator.js';
 import { VERSION } from './version.js';
 import { EMBEDDED, fetchEmbedded, canSaveEmbedded, saveEmbedded } from './embedded.js';
 import { assignJumbles, lettersBasis } from './jumble.js';
+import { pack, unpack, isPacked } from './pack.js';
 import { LAYERS, layerMarkup, layerAttrs, buildSvg, answerColour } from './svg.js';
 
 const FORMAT = { tool: 'Bonza Vizzles Word Search', version: 2, units: 'mm' };
@@ -785,7 +786,15 @@ function download(filename, text, type) {
 // slot: index of the save slot this layout came from, or null for a file
 // or embedded puzzle. Left out, the current slot stays as it is.
 function loadState(data, slot) {
-  state = normalise(data);
+  const packed = isPacked(data);
+  const layout = packed ? unpack(data) : data;
+  state = normalise(layout);
+  if (packed && state.result) {
+    // Packed text leaves out the signatures that tie letters to their grid and inputs.
+    state.result.geometry = geometrySignature(state.result.cellWidth);
+    rebuildModel();
+    state.result.inputs = layout.result.stale ? null : inputSignature(model.reserved);
+  }
   if (slot !== undefined) setCurrentSlot(slot);
   persist();
   syncInputs();
@@ -910,20 +919,57 @@ function setupEmbedded() {
 }
 
 function setupFiles() {
-  // Export JSON shows the layout text in a dialog, ready to copy.
-  $('saveJson').addEventListener('click', () => {
-    // Compact, so the text fits in one spreadsheet cell.
-    const text = JSON.stringify(snapshot());
+  // The JSON dialog either shows the layout as packed text to copy, or takes
+  // layout text pasted in to load.
+  const openJsonDialog = (exporting, text, note, isError = false) => {
+    $('jsonTitle').textContent = exporting ? 'Layout JSON' : 'Load layout JSON';
     $('jsonText').value = text;
-    const tooLong = text.length > SHEET_CELL_LIMIT;
-    $('jsonSize').textContent =
-      `${text.length.toLocaleString()} characters, no spare white space. ` +
-      (tooLong ? `That is over the ${SHEET_CELL_LIMIT.toLocaleString()} a Google Sheets cell can hold.` : `A Google Sheets cell holds up to ${SHEET_CELL_LIMIT.toLocaleString()}.`);
-    $('jsonSize').classList.toggle('error', tooLong);
+    $('jsonText').readOnly = exporting;
+    $('jsonText').placeholder = exporting ? '' : 'Paste layout JSON here';
+    $('jsonSize').textContent = note;
+    $('jsonSize').classList.toggle('error', isError);
+    $('copyJson').hidden = $('downloadJson').hidden = !exporting;
+    $('applyJson').hidden = $('chooseJson').hidden = exporting;
     $('copyJson').textContent = 'Copy';
     $('jsonDialog').showModal();
     $('jsonText').scrollTop = 0;
+    if (!exporting) $('jsonText').focus();
+  };
+  $('saveJson').addEventListener('click', () => {
+    rebuildModel();
+    const stale = !!state.result && state.result.inputs !== inputSignature(model.reserved);
+    const text = JSON.stringify(pack(snapshot(), stale));
+    const tooLong = text.length > SHEET_CELL_LIMIT;
+    openJsonDialog(
+      true,
+      text,
+      `${text.length.toLocaleString()} characters, packed. ` +
+        (tooLong ? `That is over the ${SHEET_CELL_LIMIT.toLocaleString()} a Google Sheets cell can hold.` : `A Google Sheets cell holds up to ${SHEET_CELL_LIMIT.toLocaleString()}.`),
+      tooLong,
+    );
   });
+  // Load packed text or an older readable layout. Returns false if it is neither.
+  const loadJsonText = (text) => {
+    try {
+      const data = JSON.parse(text);
+      const settings = data?.settings ?? data;
+      if (!isPacked(data) && (!settings || typeof settings !== 'object' || !settings.puzzle || !settings.grid)) return false;
+      loadState(data, null);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  $('applyJson').addEventListener('click', () => {
+    if (!loadJsonText($('jsonText').value)) {
+      $('jsonSize').textContent = 'That text is not a word search layout. Paste the whole of the exported JSON.';
+      $('jsonSize').classList.add('error');
+      return;
+    }
+    $('jsonDialog').close();
+    status(`Loaded "${state.name}" from the pasted JSON.`);
+  });
+  $('chooseJson').addEventListener('click', () => $('jsonFile').click());
   $('copyJson').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText($('jsonText').value);
@@ -940,7 +986,7 @@ function setupFiles() {
     status('Downloaded the layout as a JSON file.');
   });
   $('closeJson').addEventListener('click', () => $('jsonDialog').close());
-  $('loadJson').addEventListener('click', () => $('jsonFile').click());
+  $('loadJson').addEventListener('click', () => openJsonDialog(false, '', 'Paste the text from Export JSON, or choose a layout file. Older, readable layout files load too.'));
   $('restoreDefaults').addEventListener('click', () => {
     if (!confirm('Restore every setting to its default? The layout name, words and zones are kept.')) return;
     applySettings(pickSettings(defaults()));
@@ -950,15 +996,9 @@ function setupFiles() {
     const file = $('jsonFile').files[0];
     $('jsonFile').value = '';
     if (!file) return;
-    try {
-      const data = JSON.parse(await file.text());
-      const settings = data?.settings ?? data;
-      if (!settings || typeof settings !== 'object' || !settings.puzzle || !settings.grid) throw new Error('not a layout');
-      loadState(data, null);
-      status(`Loaded "${state.name}" from ${file.name}.`);
-    } catch {
-      status(`${file.name} is not a word search layout file.`, true);
-    }
+    $('jsonDialog').close();
+    if (loadJsonText(await file.text())) status(`Loaded "${state.name}" from ${file.name}.`);
+    else status(`${file.name} is not a word search layout file.`, true);
   });
   setupEmbedded();
   $('saveSvg').addEventListener('click', () => {

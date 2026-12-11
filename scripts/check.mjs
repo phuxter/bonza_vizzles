@@ -4,6 +4,7 @@ import { buildGrid, gridLines, reservedKeys, DIRECTIONS, cellKey } from '../dist
 import { parseWords, solve } from '../dist/js/solver.js';
 import { buildSvg, LAYERS } from '../dist/js/svg.js';
 import { assignJumbles, lettersBasis } from '../dist/js/jumble.js';
+import { pack, unpack, isPacked } from '../dist/js/pack.js';
 import { createGenerator } from '../dist/js/generator.js';
 import { writeFileSync } from 'node:fs';
 
@@ -119,6 +120,29 @@ assert.equal(lettersBasis(result.letters), lettersBasis({ ...result.letters }), 
 const jumbleSvg = buildSvg({ state, gridSettings, grid, reserved, result, jumble }, allLayers);
 assert.equal((jumbleSvg.match(/<circle /g) || []).length, badgeKeys.length, 'one badge per assigned letter');
 assert.ok(jumbleSvg.includes('<g id="jumble-2" data-word="REEF">'), 'badges are grouped per jumble word');
+
+// Packed layout text unpacks to the same layout.
+const layout = {
+  name: 'Packed', words: words.join('\n'),
+  settings: {
+    puzzle, grid: { ...gridSettings, fixedWidth: false }, text: { fontSize: 8, bold: true, fontFamily: 'Arial' },
+    solver: { filler: 'random', maxOmit: 2, timeLimit: 10, directions: { UP: true, DOWN: true, LEFT: false, RIGHT: true, NORTH: true, SOUTH: false } },
+    layers: { ...allLayers, grid: false }, exportLayers: allLayers,
+  },
+  zones: [...zones, { edges: true }, { erase: true, tiles: [[tile.x, tile.y]] }],
+  result: { ...result, cellWidth: gridSettings.cellWidth, effort: 'quick', valid: true, tried: 3 },
+  jumble: { words: jumbleWords.join('\n'), result: { ...jumble, basis: lettersBasis(result.letters) } },
+};
+const packedText = JSON.stringify(pack(layout));
+const unpacked = unpack(JSON.parse(packedText));
+assert.ok(isPacked(JSON.parse(packedText)) && !isPacked(layout), 'packed text is recognised');
+assert.deepEqual(unpacked.settings, layout.settings, 'settings survive packing');
+assert.deepEqual(unpacked.result.letters, result.letters, 'letters survive packing');
+assert.deepEqual(unpacked.result.placements, result.placements, 'placements survive packing');
+assert.deepEqual(unpacked.jumble, layout.jumble, 'jumble words and badges survive packing');
+assert.deepEqual([...reservedKeys(grid, unpacked.zones)].sort(), [...reservedKeys(grid, layout.zones)].sort(), 'zones reserve the same cells after packing');
+assert.ok(packedText.length < JSON.stringify(layout).length / 4, 'packed text is under a quarter of the plain JSON');
+console.log(`packed layout: ${packedText.length} characters, plain ${JSON.stringify(layout).length}`);
 
 // Generator: runs `limit` steps of the search (or to its natural end) and returns the fittest layout.
 function generate(job, limit = Infinity) {

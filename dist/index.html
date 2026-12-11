@@ -133,10 +133,10 @@
         </div>
         <div>
           <h2>JSON layout file</h2>
-          <p class="hint">Everything needed to reopen this layout on another computer: its settings section, words, zones, the generated letters and the jumble words with their badges.</p>
+          <p class="hint">Everything needed to reopen this layout on another computer: settings, words, zones, the generated letters and the jumble words with their badges. Export gives packed text short enough for one spreadsheet cell; Load takes that text pasted back in, or a file.</p>
           <div class="actions">
             <button id="saveJson">Export JSON</button>
-            <button id="loadJson">Load JSON ↑</button>
+            <button id="loadJson">Load JSON</button>
             <input type="file" id="jsonFile" accept=".json,application/json" hidden>
           </div>
           <div class="actions embedded">
@@ -197,6 +197,8 @@
   <div class="actions">
     <button id="copyJson" class="primary">Copy</button>
     <button id="downloadJson">Download file ↓</button>
+    <button id="applyJson" class="primary">Load this layout</button>
+    <button id="chooseJson">Choose a file…</button>
     <span class="spacer"></span>
     <button id="closeJson">Close</button>
   </div>
